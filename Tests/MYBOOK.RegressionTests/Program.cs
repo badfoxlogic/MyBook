@@ -131,6 +131,7 @@ internal static partial class Program
             ("DOCX paragraph borders and shading", () => TestDocxParagraphBordersShading(temporaryDirectory)),
             ("DOCX theme colors", () => TestDocxThemeColors(temporaryDirectory)),
             ("DOCX run theme colors", () => TestDocxRunThemeColors(temporaryDirectory)),
+            ("DOCX run fonts and sizes", () => TestDocxRunFonts(temporaryDirectory)),
             ("DjVu container INFO", () => TestDjvuContainerInfo(temporaryDirectory)),
             ("DjVu DIRM directory", () => TestDjvuDirectory(temporaryDirectory)),
             ("DjVu indirect DJVM", () => TestDjvuIndirectDocument(temporaryDirectory)),

@@ -9,10 +9,10 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
         <ApplicationIcon>Resources\app.ico</ApplicationIcon>
-        <Version>1.16.19</Version>
-        <AssemblyVersion>1.16.19.0</AssemblyVersion>
-        <FileVersion>1.16.19.0</FileVersion>
-        <InformationalVersion>1.16.19</InformationalVersion>
+        <Version>1.16.20</Version>
+        <AssemblyVersion>1.16.20.0</AssemblyVersion>
+        <FileVersion>1.16.20.0</FileVersion>
+        <InformationalVersion>1.16.20</InformationalVersion>
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     </PropertyGroup>
 
