@@ -135,6 +135,7 @@ internal static partial class Program
             ("DOCX run highlight and shading", () => TestDocxRunHighlightShading(temporaryDirectory)),
             ("DOCX underline styles and colors", () => TestDocxRunUnderlineStyles(temporaryDirectory)),
             ("DOCX additional run character formatting", () => TestDocxRunAdditionalCharacterFormatting(temporaryDirectory)),
+            ("DOCX run position scale and kerning", () => TestDocxRunPositionScaleKerning(temporaryDirectory)),
             ("DjVu container INFO", () => TestDjvuContainerInfo(temporaryDirectory)),
             ("DjVu DIRM directory", () => TestDjvuDirectory(temporaryDirectory)),
             ("DjVu indirect DJVM", () => TestDjvuIndirectDocument(temporaryDirectory)),
