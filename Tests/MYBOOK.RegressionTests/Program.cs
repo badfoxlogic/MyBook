@@ -138,6 +138,7 @@ internal static partial class Program
             ("DOCX run position scale and kerning", () => TestDocxRunPositionScaleKerning(temporaryDirectory)),
             ("DOCX run character effects", () => TestDocxRunCharacterEffects(temporaryDirectory)),
             ("DOCX run hidden text", () => TestDocxRunHiddenText(temporaryDirectory)),
+            ("DOCX run language proof grid and emphasis", () => TestDocxRunLanguageProofGridEmphasis(temporaryDirectory)),
             ("DjVu container INFO", () => TestDjvuContainerInfo(temporaryDirectory)),
             ("DjVu DIRM directory", () => TestDjvuDirectory(temporaryDirectory)),
             ("DjVu indirect DJVM", () => TestDjvuIndirectDocument(temporaryDirectory)),
