@@ -140,6 +140,7 @@ internal static partial class Program
             ("DOCX run hidden text", () => TestDocxRunHiddenText(temporaryDirectory)),
             ("DOCX run language proof grid and emphasis", () => TestDocxRunLanguageProofGridEmphasis(temporaryDirectory)),
             ("DOCX run fit text and East Asian layout", () => TestDocxRunFitTextEastAsianLayout(temporaryDirectory)),
+            ("DOCX run borders", () => TestDocxRunBorders(temporaryDirectory)),
             ("DjVu container INFO", () => TestDjvuContainerInfo(temporaryDirectory)),
             ("DjVu DIRM directory", () => TestDjvuDirectory(temporaryDirectory)),
             ("DjVu indirect DJVM", () => TestDjvuIndirectDocument(temporaryDirectory)),
