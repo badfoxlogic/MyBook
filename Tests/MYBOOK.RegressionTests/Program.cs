@@ -143,6 +143,7 @@ internal static partial class Program
             ("DOCX run borders", () => TestDocxRunBorders(temporaryDirectory)),
             ("DOCX run OpenType font features", () => TestDocxRunOpenType(temporaryDirectory)),
             ("DOCX run legacy text effects", () => TestDocxRunTextEffects(temporaryDirectory)),
+            ("DOCX modern text fill and outline", () => TestDocxModernTextFillOutline(temporaryDirectory)),
             ("DjVu container INFO", () => TestDjvuContainerInfo(temporaryDirectory)),
             ("DjVu DIRM directory", () => TestDjvuDirectory(temporaryDirectory)),
             ("DjVu indirect DJVM", () => TestDjvuIndirectDocument(temporaryDirectory)),
