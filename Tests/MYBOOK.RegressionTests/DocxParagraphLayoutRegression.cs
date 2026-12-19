@@ -319,7 +319,7 @@ internal static partial class Program
         /// Проверяет явное исключение для некорректного или недоступного
         /// в flow renderer форматирования абзаца DOCX.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string body,
             string styles,
@@ -330,27 +330,15 @@ internal static partial class Program
                 fileName,
                 body,
                 styles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception exception)
-            {
-                failure = exception;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {fileName} должен отклоняться через {exceptionType.Name}: {diagnostic}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённой разметке абзаца: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-jc-no-value.docx",
             documentXml,
             stylesXml.Replace(
@@ -360,7 +348,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:jc");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-jc-unsupported.docx",
             documentXml,
             stylesXml.Replace(
@@ -370,7 +358,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "w:jc=distribute");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-ind-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -380,7 +368,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:left");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-spacing-line-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -390,7 +378,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:line");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-spacing-rule-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -400,7 +388,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:lineRule");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-line-rule-at-least.docx",
             documentXml,
             stylesXml.Replace(

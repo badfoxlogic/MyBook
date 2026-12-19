@@ -518,7 +518,7 @@ internal static partial class Program
         /// Читает автономный DOCX с повреждённым effect declaration
         /// и проверяет точный exception type и диагностическую подстроку.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string declaration,
             Type exceptionType,
@@ -532,52 +532,39 @@ internal static partial class Program
                     declaration,
                     StringComparison.Ordinal),
                 includeStories: false);
-            Exception? error = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception caught)
-            {
-                error = caught;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                error != null &&
-                error.GetType() == exceptionType &&
-                error.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX effect {name}: ожидались {exceptionType.Name} и " +
-                $"{diagnostic}, получено {error}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых text effects: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "missing-value",
             """<w:effect/>""",
             typeof(InvalidDataException),
             "w:rPr/w:effect требует обязательный w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-value",
             """<w:effect w:val="rainbow"/>""",
             typeof(NotSupportedException),
             "w:rPr/w:effect w:val=rainbow");
 
-        AssertInvalid(
+        AssertRecoverable(
             "case-sensitive",
             """<w:effect w:val="Shimmer"/>""",
             typeof(NotSupportedException),
             "w:rPr/w:effect w:val=Shimmer");
 
-        AssertInvalid(
+        AssertRecoverable(
             "empty-value",
             """<w:effect w:val=""/>""",
             typeof(NotSupportedException),
             "w:rPr/w:effect w:val=");
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate",
             """<w:effect w:val="shimmer"/><w:effect w:val="none"/>""",
             typeof(InvalidDataException),

@@ -194,6 +194,33 @@ internal static partial class Program
             RejectsInvalid(@"{\rtf1{\*\objdata\bin100 ABC}}"),
             "RTF binN должен отклонять отсутствующую/отрицательную/overflow/short длину и неоднозначный picture encoding.");
 
+        var recoveredTruncatedPicture = ReadText(
+            @"{\rtf1 KeepBefore {\pict\pngblip\bin100 ABC");
+        Assert(
+            FlattenText(recoveredTruncatedPicture).Contains(
+                "KeepBefore",
+                StringComparison.Ordinal) &&
+            !recoveredTruncatedPicture.Blocks
+                .OfType<DocumentParagraph>()
+                .SelectMany(paragraph => paragraph.Inlines)
+                .Any(inline => inline.Image != null),
+            "RTF усечённый terminal binN должен сохранить предшествующий текст без неполной картинки.");
+
+        var recoveredMalformedPicture = ReadText(
+            @"{\rtf1 Before {\pict\pngblip 00FF} After\par}");
+        Assert(
+            FlattenText(recoveredMalformedPicture).Contains(
+                "Before",
+                StringComparison.Ordinal) &&
+            FlattenText(recoveredMalformedPicture).Contains(
+                "After",
+                StringComparison.Ordinal) &&
+            !recoveredMalformedPicture.Blocks
+                .OfType<DocumentParagraph>()
+                .SelectMany(paragraph => paragraph.Inlines)
+                .Any(inline => inline.Image != null),
+            "RTF повреждённая picture destination должна пропускаться между читаемыми текстовыми run.");
+
         var nonPictureUnsupported = false;
 
         try

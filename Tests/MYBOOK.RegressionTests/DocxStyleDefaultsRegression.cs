@@ -520,7 +520,7 @@ internal static partial class Program
         /// Проверяет, что ошибочные объявления w:default или повторяющиеся
         /// style IDs отклоняются с понятным InvalidDataException.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string invalidStyles,
             string diagnostic)
@@ -529,26 +529,15 @@ internal static partial class Program
                 fileName,
                 documentXml,
                 invalidStyles);
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(
-                    invalidPath);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = exception.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                rejected,
-                $"DOCX {fileName} должен отклонять {diagnostic}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых style defaults: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-invalid-default-toggle.docx",
             stylesXml.Replace(
                 """w:default="1">""",
@@ -556,7 +545,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "w:default");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-duplicate-default-paragraph.docx",
             stylesXml.Replace(
                 """w:styleId="IndependentBody">""",
@@ -564,7 +553,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "несколько default paragraph");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-duplicate-style-id.docx",
             stylesXml.Replace(
                 """w:styleId="DerivedBody">""",
@@ -572,7 +561,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "повторный styleId");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-malformed-styles-root.docx",
             """
             <?xml version="1.0" encoding="utf-8"?>

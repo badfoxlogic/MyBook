@@ -364,6 +364,7 @@ internal static partial class Program
     /// <summary>
     /// Создаёт минимальный PDF 1.5, в котором все indirect objects
     /// разрешаются только через cross-reference stream с заданным filter.
+    /// Xref stream dictionary начинается сразу после obj без пробельного байта.
     /// </summary>
     private static void CreateXrefFilterPdf(
         string path,
@@ -501,7 +502,7 @@ internal static partial class Program
             encoder(xrefData);
 
         Write(
-            "6 0 obj\n" +
+            "6 0 obj" +
             "<< /Type /XRef /Size 7 /Root 1 0 R /W [1 4 2] /Index [0 7] /Length " +
             encoded.Length.ToString(
                 CultureInfo.InvariantCulture));

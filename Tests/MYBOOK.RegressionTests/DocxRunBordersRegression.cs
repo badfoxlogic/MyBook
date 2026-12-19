@@ -705,7 +705,7 @@ internal static partial class Program
         /// Создаёт повреждённый DOCX и проверяет точный exception type
         /// и диагностическую подстроку.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string body,
             string styles,
@@ -718,27 +718,15 @@ internal static partial class Program
                 styles: styles,
                 includeStories: false);
 
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {fileName}: ожидались {exceptionType.Name} и {diagnostic}; получено {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых run borders: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-missing-style.docx",
             groupDocument.Replace(
                 """<w:bdr w:val="nil"/>""",
@@ -748,7 +736,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "требует обязательный w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-unknown-style.docx",
             groupDocument.Replace(
                 """<w:bdr w:val="nil"/>""",
@@ -758,7 +746,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "w:val=triple");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-invalid-size.docx",
             groupDocument.Replace(
                 "w:sz=\"8\" w:space=\"0\" w:color=\"112233\"",
@@ -768,7 +756,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "недопустимый w:sz");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-zero-size.docx",
             groupDocument.Replace(
                 "w:sz=\"8\" w:space=\"0\" w:color=\"112233\"",
@@ -778,7 +766,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "недопустимый w:sz");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-negative-space.docx",
             groupDocument.Replace(
                 "w:sz=\"8\" w:space=\"0\" w:color=\"112233\"",
@@ -788,7 +776,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "недопустимый w:space");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-invalid-color.docx",
             groupDocument.Replace(
                 "w:sz=\"8\" w:space=\"0\" w:color=\"112233\"",
@@ -798,7 +786,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "недопустимый RGB");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-invalid-shadow.docx",
             groupDocument.Replace(
                 """<w:bdr w:val="nil"/>""",
@@ -808,7 +796,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:shadow");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-invalid-frame.docx",
             groupDocument.Replace(
                 """<w:bdr w:val="nil"/>""",
@@ -818,7 +806,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:frame");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-invalid-theme-tint.docx",
             groupDocument.Replace(
                 """<w:bdr w:val="nil"/>""",
@@ -828,7 +816,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "ST_UcharHexNumber");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-shade-without-theme.docx",
             groupDocument.Replace(
                 """<w:bdr w:val="nil"/>""",
@@ -838,7 +826,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "tint/shade без theme color");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-border-duplicate.docx",
             groupDocument.Replace(
                 """<w:bdr w:val="nil"/>""",

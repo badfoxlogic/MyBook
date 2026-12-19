@@ -48,6 +48,7 @@ public partial class SettingsWindow : Window
             $"{version.Major}.{version.Minor}.{version.Build}";
 
         LocalizationService.LanguageChanged += LocalizationService_LanguageChanged;
+        Activated += SettingsWindow_OnActivated;
 
         ApplyLocalization();
         BuildFileFormatControls();
@@ -58,10 +59,25 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Отписывает окно настроек от события изменения языка приложения.
+    /// Обновляет отображение зарегистрированных форматов после возврата
+    /// из системного окна приложений по умолчанию.
+    /// </summary>
+    private void SettingsWindow_OnActivated(
+        object? sender,
+        EventArgs e)
+    {
+        if (!loading_)
+        {
+            LoadAssociations();
+        }
+    }
+
+    /// <summary>
+    /// Отписывает окно настроек от событий изменения языка приложения.
     /// </summary>
     protected override void OnClosed(EventArgs e)
     {
+        Activated -= SettingsWindow_OnActivated;
         LocalizationService.LanguageChanged -= LocalizationService_LanguageChanged;
         base.OnClosed(e);
     }
@@ -140,8 +156,8 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Считывает из реестра Windows текущие ассоциации MYBOOK
-    /// и отражает их в переключателях форматов.
+    /// Считывает из реестра Windows регистрации форматов MYBOOK
+    /// и отражает их в переключателях независимо от выбранного UserChoice.
     /// </summary>
     private void LoadAssociations()
     {
@@ -158,7 +174,7 @@ public partial class SettingsWindow : Window
                 }
 
                 checkBox.IsChecked =
-                    FileAssociationService.IsAssociated(
+                    FileAssociationService.IsRegistered(
                         extension);
             }
 
@@ -375,7 +391,9 @@ public partial class SettingsWindow : Window
     }
 
     /// <summary>
-    /// Добавляет или удаляет ассоциацию выбранного расширения с MYBOOK.
+    /// Регистрирует выбранный формат в MYBOOK или удаляет его регистрацию.
+    /// При регистрации открывает Windows Default Apps, если для формата
+    /// требуется выбрать MYBOOK приложением по умолчанию.
     /// </summary>
     private void AssociationCheckBox_OnChanged(
         object sender,
@@ -388,14 +406,29 @@ public partial class SettingsWindow : Window
             return;
         }
 
+        var requestedAssociation =
+            checkBox.IsChecked == true;
+
         try
         {
             FileAssociationService.SetAssociated(
                 extension,
-                checkBox.IsChecked == true);
+                requestedAssociation);
+
+            var requiresDefaultSelection =
+                requestedAssociation &&
+                !FileAssociationService.IsAssociated(
+                    extension);
+
+            LoadAssociations();
+
             AssociationStatusText.Text =
                 LocalizationService.Text(
-                    "file_formats_status");
+                    requiresDefaultSelection
+                        ? "file_formats_enable_confirmation"
+                        : !requestedAssociation
+                            ? "file_formats_disable_confirmation"
+                            : "file_formats_status");
         }
         catch (Exception error)
         {

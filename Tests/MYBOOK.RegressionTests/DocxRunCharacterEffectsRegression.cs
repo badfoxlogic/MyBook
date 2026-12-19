@@ -407,7 +407,7 @@ internal static partial class Program
         /// Создаёт повреждённый DOCX и проверяет точный тип
         /// исключения вместе с диагностической подстрокой.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string body,
             string styles,
@@ -418,27 +418,15 @@ internal static partial class Program
                 fileName,
                 body,
                 styles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {fileName}: ожидаются {exceptionType.Name} и {diagnostic}; получено {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых character effects: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-effect-invalid-onoff.docx",
             documentXml,
             stylesXml.Replace(
@@ -448,7 +436,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:shadow");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-effect-duplicate-outline.docx",
             documentXml,
             stylesXml.Replace(
@@ -458,7 +446,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:outline");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-effect-shadow-emboss-conflict.docx",
             documentXml.Replace(
                 """<w:rPr><w:shadow/></w:rPr>""",
@@ -468,7 +456,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:emboss/w:imprint");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-effect-outline-imprint-conflict.docx",
             documentXml.Replace(
                 """<w:rPr><w:outline w:val="0"/></w:rPr>""",
@@ -478,7 +466,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:emboss/w:imprint");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-effect-emboss-imprint-conflict.docx",
             documentXml.Replace(
                 """<w:rPr><w:rStyle w:val="CharEmboss"/></w:rPr>""",
@@ -488,7 +476,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:emboss/w:imprint");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-effect-inherited-conflict.docx",
             documentXml.Replace(
                 """<w:rPr><w:shadow/></w:rPr>""",

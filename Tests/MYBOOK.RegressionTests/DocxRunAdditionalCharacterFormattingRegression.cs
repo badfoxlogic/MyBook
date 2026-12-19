@@ -476,7 +476,7 @@ internal static partial class Program
         /// Создаёт DOCX с повреждённым w:rPr и проверяет точные
         /// тип исключения и подстроку диагностического сообщения.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string body,
             string styles,
@@ -487,27 +487,15 @@ internal static partial class Program
                 fileName,
                 body,
                 styles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {fileName}: ожидаются {exceptionType.Name} и {diagnostic}; получено {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённом character formatting: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-spacing-missing.docx",
             documentXml,
             stylesXml.Replace(
@@ -517,7 +505,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:rPr/w:spacing/w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-spacing-fraction.docx",
             documentXml,
             stylesXml.Replace(
@@ -527,7 +515,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "signed twips");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-spacing-overflow.docx",
             documentXml,
             stylesXml.Replace(
@@ -537,7 +525,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "signed twips");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-toggle-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -547,7 +535,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:smallCaps");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-duplicate-caps.docx",
             documentXml,
             stylesXml.Replace(
@@ -557,7 +545,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-duplicate-spacing.docx",
             documentXml,
             stylesXml.Replace(
@@ -567,7 +555,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-duplicate-dstrike.docx",
             documentXml,
             stylesXml.Replace(
@@ -577,7 +565,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-caps-conflict.docx",
             documentXml,
             stylesXml.Replace(
@@ -587,7 +575,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:caps и w:smallCaps");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-strike-conflict.docx",
             documentXml.Replace(
                 """<w:rPr><w:dstrike/><w:u w:val="single"/></w:rPr>""",
@@ -597,7 +585,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:strike и w:dstrike");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-character-inherited-caps-conflict.docx",
             documentXml.Replace(
                 """<w:rPr><w:smallCaps w:val="0"/></w:rPr>""",

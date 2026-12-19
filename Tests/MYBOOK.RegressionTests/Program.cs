@@ -4,6 +4,7 @@ using System.IO.Compression;
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Book.Diagnostics;
@@ -41,11 +42,14 @@ internal static partial class Program
         var tests = new (string Name, Action Test)[]
         {
             ("Supported format registry", TestSupportedFormatRegistry),
+            ("Application icon resolution", TestApplicationIcon),
             ("Reading typography settings", TestReadingTypographySettings),
             ("Per-document reading positions", () => TestReadingPositions(temporaryDirectory)),
             ("Document input guard", () => TestDocumentInputGuard(temporaryDirectory)),
             ("Binary malformed inputs", () => TestBinaryMalformedInputs(temporaryDirectory)),
             ("TXT reader", () => TestTextReader(temporaryDirectory)),
+            ("MOBI reader", () => TestMobiReader(temporaryDirectory)),
+            ("MOBI corpus compatibility", () => TestMobiCorpus(repositoryRoot)),
             ("Markdown reader", () => TestMarkdownReader(temporaryDirectory)),
             ("RTF reader", () => TestRtfReader(temporaryDirectory)),
             ("RTF Unicode alternatives", () => TestRtfUnicodeAlternatives(temporaryDirectory)),
@@ -97,6 +101,9 @@ internal static partial class Program
             (".doc RTF dispatch", () => TestDocRtfDispatch(temporaryDirectory)),
             ("DOC field model", TestDocFieldModel),
             ("DOC inline picture", TestDocInlinePicture),
+            ("DOC image corpus geometry", () => TestDocImageCorpusGeometry(repositoryRoot)),
+            ("PDF ToUnicode glyph corpus", () => TestPdfToUnicodeGlyphCorpus(repositoryRoot)),
+            ("PDF Abkhazia corpus", () => TestPdfAbkhaziaCorpus(repositoryRoot)),
             ("DOC floating shape tables", TestDocFloatingShapeTables),
             ("DOC floating shape image", TestDocFloatingShapeImage),
             ("DOC OfficeArt vector shapes", TestDocOfficeArtVectorShapes),
@@ -109,12 +116,17 @@ internal static partial class Program
             ("DOC footnote tables", TestDocFootnoteTables),
             ("DOC endnote tables", TestDocEndnoteTables),
             ("DOC binary reader", () => TestDocBinaryReader(repositoryRoot)),
+            ("DOC list placeholder terminator", TestDocListPlaceholderTerminator),
             ("DOC fr-FR textual numbering", TestDocFrenchTextualNumbering),
             ("DOC/RTF advanced tab stops", () => TestDocRtfAdvancedTabStops(temporaryDirectory)),
             ("FB2 reader", () => TestFb2Reader(temporaryDirectory)),
+            ("FB2 malformed XML recovery", () => TestFb2MalformedXmlRecovery(temporaryDirectory)),
             ("FB2 section outlines", () => TestFb2Outlines(temporaryDirectory)),
             ("EPUB reader", () => TestEpubReader(temporaryDirectory)),
+            ("EPUB theme rendering", () => TestEpubThemeRendering(temporaryDirectory)),
+            ("EPUB CSS layout properties", () => TestEpubCssLayout(temporaryDirectory)),
             ("EPUB spine fallback", () => TestEpubSpineFallback(temporaryDirectory)),
+            ("EPUB missing spine cover reference", () => TestEpubMissingSpineCoverReference(repositoryRoot)),
             ("EPUB manifest URI paths", () => TestEpubManifestUris(temporaryDirectory)),
             ("EPUB NCX reader", () => TestEpubNcxReader(temporaryDirectory)),
             ("EPUB corpus compatibility", () => TestEpubCorpusCompatibility(repositoryRoot)),
@@ -145,8 +157,10 @@ internal static partial class Program
             ("DOCX run legacy text effects", () => TestDocxRunTextEffects(temporaryDirectory)),
             ("DOCX modern text fill and outline", () => TestDocxModernTextFillOutline(temporaryDirectory)),
             ("DOCX modern glow shadow reflection", () => TestDocxGlowShadowReflection(temporaryDirectory)),
+            ("DOCX scene3d and props3d", () => TestDocxScene3DAndProps3D(temporaryDirectory)),
             ("DjVu container INFO", () => TestDjvuContainerInfo(temporaryDirectory)),
             ("DjVu DIRM directory", () => TestDjvuDirectory(temporaryDirectory)),
+            ("DjVu Books smoke", () => TestDjvuBooksSmoke(repositoryRoot)),
             ("DjVu indirect DJVM", () => TestDjvuIndirectDocument(temporaryDirectory)),
             ("DjVu NAVM outline", () => TestDjvuNavigation(temporaryDirectory)),
             ("DjVu shared JB2 links", () => TestDjvuSharedImageLinks(temporaryDirectory)),
@@ -167,10 +181,12 @@ internal static partial class Program
             ("DjVu METa/METz source metadata", () => TestDjvuSourceMetadata(temporaryDirectory)),
             ("DjVu TXTa zone tree", TestDjvuTextZones),
             ("PDF SASLprep", TestPdfSaslPrep),
+            ("PDF text glyph metrics", TestPdfTextGlyphMetrics),
             ("PDF Indexed matte", TestPdfIndexedMatte),
             ("PDF CIE color spaces", TestPdfCieColorSpaces),
             ("PDF CIE DCT reader", () => TestPdfCieDctReader(temporaryDirectory)),
             ("PDF ICC color space", () => TestPdfIccColorSpace(temporaryDirectory)),
+            ("PDF Indexed base color spaces", () => TestPdfIndexedBaseColorSpaces(temporaryDirectory)),
             ("PDF advanced color matte", () => TestPdfAdvancedColorMatte(temporaryDirectory)),
             ("PDF Separation color space", () => TestPdfSeparationColorSpace(temporaryDirectory)),
             ("PDF sampled and stitching functions", TestPdfSampledAndStitchingFunctions),
@@ -187,10 +203,14 @@ internal static partial class Program
             ("PDF LZW decoder", TestPdfLzwDecoder),
             ("PDF CCITT decoder", () => TestPdfCcittDecoder(temporaryDirectory)),
             ("PDF reader", () => TestPdfReader(temporaryDirectory)),
+            ("PDF deferred images", () => TestPdfDeferredImages(temporaryDirectory)),
+            ("PDF HTML text batching", TestPdfHtmlTextBatching),
             ("PDF CMap dictionaries", () => TestPdfCMapDictionaries(temporaryDirectory)),
             ("PDF CMap code spaces", () => TestPdfCMapCodeSpaces(temporaryDirectory)),
             ("PDF TIFF and PNG predictors", () => TestPdfPredictors(temporaryDirectory)),
             ("PDF xref stream filters", () => TestPdfXrefStreamFilters(temporaryDirectory)),
+            ("PDF classic xref offset recovery", () => TestPdfClassicXrefOffsetRecovery(temporaryDirectory)),
+
             ("Parser trace", () => TestParserTrace(temporaryDirectory)),
             (".doc corpus dispatch", () => TestDocCorpusDispatch(repositoryRoot)),
             ("Book library fixture layout", () => TestBookLibraryLayout(repositoryRoot)),
@@ -207,7 +227,12 @@ internal static partial class Program
                     .Where(test =>
                         test.Name is not
                             "Book library fixture layout" and not
-                            "Supported corpus smoke")
+                            "DjVu Books smoke" and not
+                            "Supported corpus smoke" and not
+                            "MOBI corpus compatibility" and not
+                            "DOC image corpus geometry" and not
+                            "PDF ToUnicode glyph corpus" and not
+                            "PDF Abkhazia corpus")
                     .ToArray()
                 : args.Length > 1
                     ? tests
@@ -271,7 +296,7 @@ internal static partial class Program
         var formats = SupportedFormatRegistry.All;
 
         AssertEqual(
-            12,
+            13,
             formats.Count,
             "Количество зарегистрированных форматов");
 
@@ -286,6 +311,10 @@ internal static partial class Program
         Assert(
             SupportedFormatRegistry.GetByExtension(".html").OpenDirectlyInWebView,
             "HTML должен открываться напрямую в WebView2.");
+
+        Assert(
+            SupportedFormatRegistry.GetByExtension(".mobi").Reader != null,
+            "MOBI должен иметь DocumentModel reader.");
 
         Assert(
             SupportedFormatRegistry.GetByExtension(".pdf").Reader != null,
@@ -1886,6 +1915,18 @@ internal static partial class Program
                 4,
                 2),
             0x44);
+        BinaryPrimitives.WriteInt16LittleEndian(
+            data.AsSpan(28, 2),
+            1440);
+        BinaryPrimitives.WriteInt16LittleEndian(
+            data.AsSpan(30, 2),
+            720);
+        BinaryPrimitives.WriteInt16LittleEndian(
+            data.AsSpan(32, 2),
+            500);
+        BinaryPrimitives.WriteInt16LittleEndian(
+            data.AsSpan(34, 2),
+            2000);
 
         var recordOffset = 68;
         BinaryPrimitives.WriteUInt16LittleEndian(
@@ -1927,6 +1968,15 @@ internal static partial class Program
         Assert(
             image.Data.SequenceEqual(png),
             "DOC inline picture parser должен вернуть исходные PNG bytes.");
+
+        Assert(
+            image.WidthPoints is { } widthPoints &&
+            Math.Abs(widthPoints - 36) < 0.001 &&
+            image.HeightPoints is { } heightPoints &&
+            Math.Abs(heightPoints - 72) < 0.001 &&
+            image.ScaleXPercent == 50 &&
+            image.ScaleYPercent == 200,
+            "DOC inline picture должен сохранять PICF target size и mx/my scale factors.");
     }
 
     private static void TestDocFloatingShapeTables()
@@ -8148,7 +8198,6 @@ internal static partial class Program
                     ]
                 },
                 CreateRenderTheme());
-
         Assert(
             html.IndexOf(
                 "before",
@@ -10337,6 +10386,237 @@ internal static partial class Program
             "PDF legacy password не должен эвристически заменять символы вне PDFDocEncoding.");
     }
 
+    /// <summary>
+    /// Проверяет PDF glyph advances, TJ positioning и точный advance ведущих
+    /// Unicode-пробельных префиксов для однобайтовых и Type0 character codes.
+    /// </summary>
+    private static void TestPdfTextGlyphMetrics()
+    {
+        var font = new PdfFontResource(
+            decoder: null,
+            widths: new Dictionary<int, double>
+            {
+                ['A'] = 500,
+                ['B'] = 500,
+                ['C'] = 500,
+                ['D'] = 500,
+                ['E'] = 500,
+                ['F'] = 500
+            },
+            defaultWidth: 500,
+            codeUnitLength: 1,
+            applyWordSpacing: true,
+            fontFamily: "Times New Roman",
+            isBold: true,
+            isItalic: true);
+
+        var oneByteWordSpacingCount =
+            font.CountWordSpacingCharacters(
+                [0x20, 0x41]);
+        var oneByteWordSpacingAdvance =
+            font.MeasureAdvance(
+                [0x20, 0x41],
+                fontSize: 10,
+                characterSpacing: 0,
+                wordSpacing: 20,
+                horizontalScale: 1);
+
+        var twoByteSpaceMap = PdfCidMap.FromCMap(
+            Encoding.ASCII.GetBytes(
+                "1 begincodespacerange <0000><FFFF> endcodespacerange " +
+                "1 begincidchar <0020> 32 endcidchar"));
+        var twoByteFont = new PdfFontResource(
+            decoder: null,
+            widths: new Dictionary<int, double>(),
+            defaultWidth: 500,
+            codeUnitLength: 2,
+            applyWordSpacing: true,
+            cidMap: twoByteSpaceMap);
+        var twoByteWordSpacingCount =
+            twoByteFont.CountWordSpacingCharacters(
+                [0x00, 0x20]);
+        var twoByteWordSpacingAdvance =
+            twoByteFont.MeasureAdvance(
+                [0x00, 0x20],
+                fontSize: 10,
+                characterSpacing: 0,
+                wordSpacing: 20,
+                horizontalScale: 1);
+
+        Assert(
+            oneByteWordSpacingCount == 1 &&
+            Math.Abs(oneByteWordSpacingAdvance - 30) < 0.000001 &&
+            twoByteWordSpacingCount == 0 &&
+            Math.Abs(twoByteWordSpacingAdvance - 5) < 0.000001,
+            "PDF word spacing must apply only to one-byte source character code 0x20, not a two-byte code that decodes to the same Unicode space.");
+
+        var oneByteLeadingWordSpacing =
+            font.MeasureLeadingWordSpacing(
+                [0x20, 0x41],
+                fontSize: 10,
+                characterSpacing: 0,
+                wordSpacing: 20,
+                horizontalScale: 1);
+        var negativeLeadingWordSpacing =
+            font.MeasureLeadingWordSpacing(
+                [0x20, 0x41],
+                fontSize: 10,
+                characterSpacing: 0,
+                wordSpacing: -10,
+                horizontalScale: 1);
+        var twoByteLeadingWordSpacing =
+            twoByteFont.MeasureLeadingWordSpacing(
+                [0x00, 0x20],
+                fontSize: 10,
+                characterSpacing: 0,
+                wordSpacing: 20,
+                horizontalScale: 1);
+
+        Assert(
+            oneByteLeadingWordSpacing.TextLength == 1 &&
+            Math.Abs(oneByteLeadingWordSpacing.Advance - 25) < 0.000001 &&
+            Math.Abs(negativeLeadingWordSpacing.Advance + 5) < 0.000001 &&
+            twoByteLeadingWordSpacing.TextLength == 0 &&
+            twoByteLeadingWordSpacing.Advance == 0,
+            "Leading word spacing must preserve its decoded prefix, exact signed advance and one-byte source code semantics.");
+
+        var tabSpaceDecoder = PdfFontDecoder.FromToUnicode(
+            Encoding.ASCII.GetBytes(
+                "1 begincodespacerange <00><FF> endcodespacerange " +
+                "2 beginbfchar <20><0009> <41><0041> endbfchar"));
+        var tabSpaceFont = new PdfFontResource(
+            decoder: tabSpaceDecoder,
+            widths: new Dictionary<int, double>
+            {
+                [0x20] = 250,
+                ['A'] = 500
+            },
+            defaultWidth: 500,
+            codeUnitLength: 1,
+            applyWordSpacing: true);
+        var tabSpaceMetrics = tabSpaceFont.MeasureText(
+            [0x20, 0x41],
+            fontSize: 10,
+            characterSpacing: 0,
+            wordSpacing: 4,
+            horizontalScale: 1);
+        var tabLeadingWordSpacing = tabSpaceFont.MeasureLeadingWordSpacing(
+            [0x20, 0x41],
+            fontSize: 10,
+            characterSpacing: 0,
+            wordSpacing: 4,
+            horizontalScale: 1);
+        var tabSpaceResult = PdfTextExtractor.Extract(
+            Encoding.ASCII.GetBytes(
+                "BT /F1 10 Tf 4 Tw 1 0 0 1 10 20 Tm <2041> Tj ET"),
+            new Dictionary<string, PdfFontResource>
+            {
+                ["F1"] = tabSpaceFont
+            },
+            new Dictionary<string, PdfImageResource>(),
+            new Dictionary<string, PdfExtGraphicsState>());
+
+        Assert(
+            tabSpaceDecoder.Decode([0x20]) == "\t" &&
+            tabSpaceMetrics.LeadingWordSpacingTextLength == 1 &&
+            Math.Abs(tabSpaceMetrics.LeadingWordSpacingAdvance - 6.5) < 0.000001 &&
+            tabLeadingWordSpacing.TextLength == 1 &&
+            Math.Abs(tabLeadingWordSpacing.Advance - 6.5) < 0.000001 &&
+            tabSpaceResult.Runs.Count == 1 &&
+            tabSpaceResult.Runs[0].Text == "\tA" &&
+            tabSpaceResult.Runs[0].LeadingWordSpacingTextLength == 1 &&
+            Math.Abs(
+                tabSpaceResult.Runs[0].LeadingWordSpacingAdvancePoints - 6.5) < 0.000001,
+            "PDF source word spaces decoded as tabs must retain their text prefix and exact horizontal advance.");
+
+        var type0TabDecoder = PdfFontDecoder.FromToUnicode(
+            Encoding.ASCII.GetBytes(
+                "1 begincodespacerange <0000><FFFF> endcodespacerange " +
+                "2 beginbfchar <0009><0009> <0041><0041> endbfchar"));
+        var type0TabFont = new PdfFontResource(
+            decoder: type0TabDecoder,
+            widths: new Dictionary<int, double>
+            {
+                [0x0009] = 250,
+                [0x0041] = 500
+            },
+            defaultWidth: 500,
+            codeUnitLength: 2,
+            applyWordSpacing: false);
+        var type0TabMetrics = type0TabFont.MeasureText(
+            [0x00, 0x09, 0x00, 0x41],
+            fontSize: 10,
+            characterSpacing: 0,
+            wordSpacing: 0,
+            horizontalScale: 1);
+        var type0TabResult = PdfTextExtractor.Extract(
+            Encoding.ASCII.GetBytes(
+                "BT /F1 10 Tf 1 0 0 1 10 20 Tm <00090041> Tj ET"),
+            new Dictionary<string, PdfFontResource>
+            {
+                ["F1"] = type0TabFont
+            },
+            new Dictionary<string, PdfImageResource>(),
+            new Dictionary<string, PdfExtGraphicsState>());
+
+        Assert(
+            type0TabDecoder.Decode([0x00, 0x09]) == "\t" &&
+            type0TabMetrics.LeadingWordSpacingTextLength == 1 &&
+            Math.Abs(type0TabMetrics.LeadingWordSpacingAdvance - 2.5) < 0.000001 &&
+            type0TabResult.Runs.Count == 1 &&
+            type0TabResult.Runs[0].Text == "\tA" &&
+            type0TabResult.Runs[0].LeadingWordSpacingTextLength == 1 &&
+            Math.Abs(
+                type0TabResult.Runs[0].LeadingWordSpacingAdvancePoints - 2.5) < 0.000001,
+            "Leading Unicode whitespace from a two-byte Type0 glyph must retain its glyph-measured horizontal advance.");
+
+        var result = PdfTextExtractor.Extract(
+            Encoding.ASCII.GetBytes(
+                "BT /F1 10 Tf 1 0 0 1 10 20 Tm (AB) Tj [(CD) -250 (EF)] TJ ET"),
+            new Dictionary<string, PdfFontResource>
+            {
+                ["F1"] = font
+            },
+            new Dictionary<string, PdfImageResource>(),
+            new Dictionary<string, PdfExtGraphicsState>());
+
+        Assert(
+            result.Text == "ABCDEF",
+            "PDF TJ numeric displacement must not inject whitespace into words.");
+
+        Assert(
+            result.Runs.Count == 2 &&
+            result.Runs[0].Text == "ABCD" &&
+            Math.Abs(result.Runs[0].WidthPoints!.Value - 20) < 0.000001 &&
+            result.Runs[1].Text == "EF" &&
+            Math.Abs(result.Runs[1].X - 32.5) < 0.000001 &&
+            Math.Abs(result.Runs[1].WidthPoints!.Value - 10) < 0.000001,
+            "PDF text runs must merge contiguous glyphs and preserve numeric TJ positioning.");
+
+        Assert(
+            result.Runs.All(run =>
+                run.FontFamily == "Times New Roman" &&
+                run.Bold &&
+                run.Italic),
+            "PDF font family, bold and italic appearance must be preserved by each positioned text run.");
+
+        var renderingModes = PdfTextExtractor.Extract(
+            Encoding.ASCII.GetBytes(
+                "BT /F1 10 Tf 3 Tr 1 0 0 1 10 20 Tm (Hidden) Tj q 0 Tr (Visible) Tj Q (HiddenAgain) Tj 7 Tr (Clipped) Tj ET"),
+            new Dictionary<string, PdfFontResource>
+            {
+                ["F1"] = font
+            },
+            new Dictionary<string, PdfImageResource>(),
+            new Dictionary<string, PdfExtGraphicsState>());
+
+        Assert(
+            renderingModes.Text == "HiddenVisibleHiddenAgainClipped" &&
+            renderingModes.Runs.Select(run => run.TextRenderingMode)
+                .SequenceEqual([3, 0, 3, 7]),
+            "PDF Tr modes must remain attached to text runs and follow q/Q graphics-state restoration.");
+    }
+
     private static void TestPdfCieColorSpaces()
     {
         double[] d65 =
@@ -10568,24 +10848,13 @@ internal static partial class Program
             stride: 1,
             colorTransform: null);
 
-        var blackPointRejected = false;
-
-        try
-        {
-            _ = SupportedFormatRegistry.ReadDocument(
-                blackPointPath);
-        }
-        catch (NotSupportedException error)
-            when (error.Message.Contains(
-                "output device/CMS",
-                StringComparison.Ordinal))
-        {
-            blackPointRejected = true;
-        }
-
-        Assert(
-            blackPointRejected,
-            "PDF CIE nonzero /BlackPoint должен оставаться явным device/CMS-dependent unsupported вместо эвристической компенсации.");
+        var blackPointDocument = SupportedFormatRegistry.ReadDocument(
+            blackPointPath);
+        var blackPointPage = blackPointDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(blackPointPage.ImageRuns.Count == 0,
+            "PDF CIE image с неподдерживаемым /BlackPoint должен пропустить только изображение.");
     }
 
     private static void TestPdfIccColorSpace(
@@ -10640,6 +10909,91 @@ internal static partial class Program
             pixel.G <= 5 &&
             pixel.B <= 5,
             "PDF ICCBased sRGB red должен пройти embedded profile -> ICC engine -> PNG без смены primary.");
+    }
+
+    /// <summary>
+    /// Проверяет преобразование Indexed palette, базовые ColorSpace которых
+    /// заданы ICCBased и CalRGB массивами, в итоговый RGB raster.
+    /// </summary>
+    private static void TestPdfIndexedBaseColorSpaces(
+        string directory)
+    {
+        var context =
+            new ColorContext(
+                PixelFormats.Rgb24);
+        byte[] profileData;
+
+        using (var profileStream = context.OpenProfileStream())
+        using (var memory = new MemoryStream())
+        {
+            profileStream.CopyTo(memory);
+            profileData = memory.ToArray();
+        }
+
+        var iccPath =
+            Path.Combine(
+                directory,
+                "regression-indexed-icc-base.pdf");
+
+        CreateRawImagePdf(
+            iccPath,
+            colorSpaceSyntax:
+                "[/Indexed [/ICCBased 6 0 R] 1 <FF000000FF00>]",
+            imageSamples: [0],
+            profileData: profileData);
+
+        var iccPixel =
+            DecodeRgb24Pixel(
+                SupportedFormatRegistry
+                    .ReadDocument(iccPath)
+                    .Blocks
+                    .OfType<DocumentFixedPage>()
+                    .Single()
+                    .ImageRuns
+                    .Single()
+                    .Data);
+
+        Assert(
+            iccPixel.R >= 250 &&
+            iccPixel.G <= 5 &&
+            iccPixel.B <= 5,
+            "PDF Indexed ColorSpace с массивом ICCBased должен преобразовывать palette через embedded ICC profile.");
+
+        var ciePath =
+            Path.Combine(
+                directory,
+                "regression-indexed-calrgb-base.pdf");
+
+        CreateRawImagePdf(
+            ciePath,
+            colorSpaceSyntax:
+                "[/Indexed [/CalRGB << " +
+                "/WhitePoint [0.95047 1 1.08883] " +
+                "/Gamma [1 1 1] " +
+                "/Matrix [" +
+                "0.4124564 0.2126729 0.0193339 " +
+                "0.3575761 0.7151522 0.1191920 " +
+                "0.1804375 0.0721750 0.9503041" +
+                "] >>] 1 <FF000000FF00>]",
+            imageSamples: [0],
+            profileData: null);
+
+        var ciePixel =
+            DecodeRgb24Pixel(
+                SupportedFormatRegistry
+                    .ReadDocument(ciePath)
+                    .Blocks
+                    .OfType<DocumentFixedPage>()
+                    .Single()
+                    .ImageRuns
+                    .Single()
+                    .Data);
+
+        Assert(
+            ciePixel.R >= 248 &&
+            ciePixel.G <= 8 &&
+            ciePixel.B <= 8,
+            "PDF Indexed ColorSpace с массивом CalRGB должен преобразовывать palette через CIE white point, gamma и matrix.");
     }
 
     private static void TestPdfAdvancedColorMatte(
@@ -11812,21 +12166,13 @@ internal static partial class Program
             includeReverseDecode: false,
             colorSpaceSyntax: "/DeviceGray");
 
-        var componentMismatchRejected = false;
-
-        try
-        {
-            SupportedFormatRegistry.ReadDocument(
-                mismatchPath);
-        }
-        catch (InvalidDataException)
-        {
-            componentMismatchRejected = true;
-        }
-
-        Assert(
-            componentMismatchRejected,
-            "PDF JPX explicit ColorSpace должен строго совпадать с числом decoded components.");
+        var mismatchedImageDocument = SupportedFormatRegistry.ReadDocument(
+            mismatchPath);
+        var mismatchedImagePage = mismatchedImageDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(mismatchedImagePage.ImageRuns.Count == 0,
+            "PDF JPX с несовместимым ColorSpace должен пропустить только изображение.");
 
         var rgbaJpx = Convert.FromBase64String(
             "AAAADGpQICANCocKAAAAFGZ0eXBqcDIgAAAAAGpwMiAAAABPanAyaAAAABZpaGRyAAAAAQAAAAIABAcHAAAAAAAPY29scgEAAAAAABAAAAAiY2RlZgAEAAAAAAABAAEAAAACAAIAAAADAAMAAQAAAAAAoGpwMmP/T/9RADIAAAAAAAIAAAABAAAAAAAAAAAAAAACAAAAAQAAAAAAAAAAAAQHAQEHAQEHAQEHAQH/UgAMAAAAAQAABAQAAf9cAARAQP9kACUAAUNyZWF0ZWQgYnkgT3BlbkpQRUcgdmVyc2lvbiAyLjUuNP+QAAoAAAAAACUAAf+T34AgC7KKf9+AGAWi3d+AEAk/z7QIBB//2Q==");
@@ -11848,6 +12194,10 @@ internal static partial class Program
             .Single()
             .ImageRuns
             .Single();
+
+        Assert(
+            alphaImage.HasAlpha,
+            "PDF JPX /SMaskInData=1 должен передавать наличие alpha channel в модель фиксированной страницы.");
 
         using (var input = new MemoryStream(alphaImage.Data))
         {
@@ -11892,6 +12242,7 @@ internal static partial class Program
             .Single();
 
         Assert(
+            implicitAlphaImage.HasAlpha &&
             implicitAlphaImage.Data.SequenceEqual(alphaImage.Data),
             "PDF JPX embedded sRGB с /SMaskInData=1 должен давать те же RGBA samples.");
 
@@ -11918,6 +12269,10 @@ internal static partial class Program
                 .Single()
                 .ImageRuns
                 .Single();
+
+            Assert(
+                !ignoredOpacityImage.HasAlpha,
+                $"PDF JPX /SMaskInData={opacityMode?.ToString() ?? "omitted"} must not mark ignored opacity as an alpha channel.");
 
             using var ignoredOpacityInput =
                 new MemoryStream(
@@ -12670,21 +13025,12 @@ internal static partial class Program
                 "PDF JPX Indexed /SMaskInData=2 должен компенсировать palette index до lookup.");
         }
 
-        var preblendedRejected = false;
-
-        try
-        {
-            SupportedFormatRegistry.ReadDocument(preblendedPath);
-        }
-        catch (InvalidDataException error)
-            when (error.Message.Contains("SMaskInData=2", StringComparison.Ordinal))
-        {
-            preblendedRejected = true;
-        }
-
-        Assert(
-            preblendedRejected,
-            "PDF JPX preblended opacity без compensation должен оставаться unsupported.");
+        var preblendedDocument = SupportedFormatRegistry.ReadDocument(preblendedPath);
+        var preblendedPage = preblendedDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(preblendedPage.ImageRuns.Count == 0,
+            "PDF JPX preblended opacity без compensation должен пропустить только изображение.");
 
         var invalidPath = Path.Combine(
             directory,
@@ -12696,20 +13042,12 @@ internal static partial class Program
             includeReverseDecode: false,
             softMaskInData: 1);
 
-        var rejected = false;
-
-        try
-        {
-            SupportedFormatRegistry.ReadDocument(invalidPath);
-        }
-        catch (InvalidDataException)
-        {
-            rejected = true;
-        }
-
-        Assert(
-            rejected,
-            "PDF JPX /SMaskInData=1 без embedded opacity channel должен завершаться ошибкой.");
+        var missingOpacityDocument = SupportedFormatRegistry.ReadDocument(invalidPath);
+        var missingOpacityPage = missingOpacityDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(missingOpacityPage.ImageRuns.Count == 0,
+            "PDF JPX /SMaskInData=1 без embedded opacity channel должен пропустить только изображение.");
     }
 
     private static void TestPdfJbig2Reader(
@@ -12822,6 +13160,46 @@ internal static partial class Program
             plain.Pixels[0] == 0 &&
             plain.Pixels[35] == 255,
             "PDF JBIG2 Image XObject должен рендерить black/white samples через DeviceGray.");
+
+        var stencilPath = Path.Combine(
+            directory,
+            "regression-jbig2-stencil.pdf");
+        CreateJbig2ImagePdf(
+            stencilPath,
+            embedded,
+            globals: null,
+            reverseDecode: false,
+            imageMask: true);
+
+        var eagerStencil = PdfDocumentReader.Read(
+            stencilPath)
+            .Blocks
+            .OfType<DocumentFixedPage>()
+            .Single()
+            .ImageRuns
+            .Single();
+        var deferredStencil = PdfDocumentReader.Read(
+            stencilPath,
+            deferFixedPageImages: true)
+            .Blocks
+            .OfType<DocumentFixedPage>()
+            .Single()
+            .ImageRuns
+            .Single();
+
+        Assert(
+            eagerStencil.Data.Length > 8 &&
+            deferredStencil.Data.Length == 0 &&
+            deferredStencil.DeferredDataProvider != null,
+            "PDF JBIG2 ImageMask должен сохранять alpha samples отложенно в viewer reader.");
+
+        var deferredStencilPng = deferredStencil.DeferredDataProvider!(
+            CancellationToken.None);
+
+        Assert(
+            deferredStencilPng.AsSpan().SequenceEqual(
+                eagerStencil.Data),
+            "PDF deferred JBIG2 ImageMask должен возвращать тот же окрашенный PNG, что и eager reader.");
 
         var inversePath =
             Path.Combine(
@@ -13133,6 +13511,123 @@ internal static partial class Program
                         13, 10, 26, 10
                     }),
             "PDF CCITTFaxDecode Image XObject должен пройти полный PDF reader pipeline в PNG.");
+
+        var deferredModel = PdfDocumentReader.Read(
+            pdfPath,
+            deferFixedPageImages: true);
+        var deferredImage = deferredModel.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single()
+            .ImageRuns
+            .Single();
+
+        Assert(
+            deferredImage.Data.Length == 0 &&
+            deferredImage.DeferredDataProvider == null &&
+            deferredImage.DeferredResourceProvider != null,
+            "PDF CCITTFaxDecode Image XObject должен сохраняться в deferred reader без декодирования.");
+
+        var deferredResource = deferredImage.DeferredResourceProvider!(
+            CancellationToken.None);
+
+        Assert(
+            deferredResource.ContentType == "image/png" &&
+            deferredResource.Data.AsSpan().SequenceEqual(image.Data),
+            "PDF deferred CCITTFaxDecode должен возвращать PNG, идентичный eager reader.");
+
+        var omittedBlackIs1PdfPath = Path.Combine(
+            directory,
+            "regression-ccitt-omitted-black-is-1.pdf");
+        CreateCcittImagePdf(
+            omittedBlackIs1PdfPath,
+            strip,
+            width,
+            height,
+            blackIs1: true,
+            omitBlackIs1: true);
+        var omittedBlackIs1Image = PdfDocumentReader.Read(
+                omittedBlackIs1PdfPath)
+            .Blocks
+            .OfType<DocumentFixedPage>()
+            .Single()
+            .ImageRuns
+            .Single();
+        using var omittedBlackIs1PngStream = new MemoryStream(
+            omittedBlackIs1Image.Data,
+            writable: false);
+        BitmapSource omittedBlackIs1Bitmap = BitmapFrame.Create(
+            omittedBlackIs1PngStream,
+            BitmapCreateOptions.PreservePixelFormat,
+            BitmapCacheOption.OnLoad);
+        if (omittedBlackIs1Bitmap.Format != PixelFormats.Gray8)
+        {
+            omittedBlackIs1Bitmap = new FormatConvertedBitmap(
+                omittedBlackIs1Bitmap,
+                PixelFormats.Gray8,
+                null,
+                0);
+        }
+
+        var omittedBlackIs1Samples = new byte[
+            width * height];
+        omittedBlackIs1Bitmap.CopyPixels(
+            omittedBlackIs1Samples,
+            width,
+            0);
+        var expectedOmittedBlackIs1Samples = PdfCcittFaxDecoder.Decode(
+            strip,
+            width,
+            height,
+            k: -1,
+            endOfLine: false,
+            encodedByteAlign: false,
+            blackIs1: true);
+        Assert(
+            omittedBlackIs1Samples.SequenceEqual(
+                expectedOmittedBlackIs1Samples),
+            "PDF Group 4 images without /BlackIs1 must preserve the encoded black/white polarity.");
+
+        var stencilPdfPath = Path.Combine(
+            directory,
+            "regression-ccitt-stencil.pdf");
+        CreateCcittImagePdf(
+            stencilPdfPath,
+            strip,
+            width,
+            height,
+            blackIs1: photometric == 0,
+            imageMask: true);
+
+        var eagerStencilModel = PdfDocumentReader.Read(
+            stencilPdfPath);
+        var eagerStencilImage = eagerStencilModel.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single()
+            .ImageRuns
+            .Single();
+
+        var deferredStencilModel = PdfDocumentReader.Read(
+            stencilPdfPath,
+            deferFixedPageImages: true);
+        var deferredStencilImage = deferredStencilModel.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single()
+            .ImageRuns
+            .Single();
+
+        Assert(
+            eagerStencilImage.Data.Length > 8 &&
+            deferredStencilImage.Data.Length == 0 &&
+            deferredStencilImage.DeferredDataProvider != null,
+            "PDF ImageMask CCITT должно сохранять stencil samples отложенно в viewer reader.");
+
+        var deferredStencilPng = deferredStencilImage.DeferredDataProvider!(
+            CancellationToken.None);
+
+        Assert(
+            deferredStencilPng.AsSpan().SequenceEqual(
+                eagerStencilImage.Data),
+            "PDF deferred ImageMask должен возвращать тот же окрашенный PNG, что и eager reader.");
     }
 
     private static void TestPdfReader(string directory)
@@ -13154,11 +13649,84 @@ internal static partial class Program
             page.Text,
             "PDF marker",
             "PDF text layer");
+        Assert(
+            page.TextRuns.Count == 1 &&
+            !page.TextRuns[0].SelectableOverlay,
+            "PDF default text rendering mode must remain visible text.");
+
+        var splitContentPath = Path.Combine(
+            directory,
+            "regression-split-content-streams.pdf");
+        CreateSplitContentStreamsPdf(
+            splitContentPath);
+
+        var splitContentPage = SupportedFormatRegistry.ReadDocument(
+                splitContentPath)
+            .Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+
+        Assert(
+            splitContentPage.Text.Contains(
+                "PDF split streams marker",
+                StringComparison.Ordinal) &&
+            splitContentPage.TextRuns.Count == 1,
+            "PDF page content streams must share one graphics state across /Contents array entries.");
+
+        var invisibleTextPath = Path.Combine(
+            directory,
+            "regression-invisible-text.pdf");
+        CreateSimplePdf(
+            invisibleTextPath,
+            "OCR overlay marker",
+            textRenderingMode: 3);
+        var invisibleTextPage = SupportedFormatRegistry.ReadDocument(
+                invisibleTextPath)
+            .Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        var invisibleTextHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = "PDF invisible text",
+                Blocks = [invisibleTextPage]
+            },
+            CreateRenderTheme());
+
+        Assert(
+            invisibleTextPage.TextRuns.Count == 1 &&
+            invisibleTextPage.TextRuns[0].SelectableOverlay &&
+            invisibleTextHtml.Contains(
+                "fixed-page-text-overlay",
+                StringComparison.Ordinal),
+            "PDF text rendering mode 3 must produce a transparent selectable overlay.");
 
         AssertEqual(
             1,
             page.PageNumber,
             "PDF page number");
+
+        var missingPageBoxPath = Path.Combine(
+            directory,
+            "regression-missing-page-box.pdf");
+        CreateSimplePdf(
+            missingPageBoxPath,
+            "PDF missing page box marker",
+            includePageBox: false);
+
+        var missingPageBoxDocument =
+            SupportedFormatRegistry.ReadDocument(
+                missingPageBoxPath);
+        var missingPageBoxPage = missingPageBoxDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(
+            missingPageBoxPage.WidthPoints == 612 &&
+            missingPageBoxPage.HeightPoints == 792 &&
+            missingPageBoxPage.Text.Contains(
+                "PDF missing page box marker",
+                StringComparison.Ordinal),
+            "A PDF page without inherited MediaBox/CropBox must remain readable with fallback page bounds.");
 
         var namedCMapPath = Path.Combine(
             directory,
@@ -13372,23 +13940,13 @@ internal static partial class Program
             profileData: null,
             maskSyntax: "[0]");
 
-        var imageMaskRejected = false;
-        try
-        {
-            _ = SupportedFormatRegistry.ReadDocument(
-                malformedImageMaskPath);
-        }
-        catch (InvalidDataException error)
-            when (error.Message.Contains(
-                "color-key /Mask",
-                StringComparison.Ordinal))
-        {
-            imageMaskRejected = true;
-        }
-
-        Assert(
-            imageMaskRejected,
-            "PDF Image XObject color-key /Mask должен строго валидировать число range boundaries.");
+        var malformedMaskDocument = SupportedFormatRegistry.ReadDocument(
+            malformedImageMaskPath);
+        var malformedMaskPage = malformedMaskDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(malformedMaskPage.ImageRuns.Count == 0,
+            "PDF Image XObject с некорректным color-key /Mask должен пропустить только изображение.");
 
         var extGStatePath = Path.Combine(
             directory,
@@ -13406,21 +13964,9 @@ internal static partial class Program
                 directory,
                 $"regression-extgstate-smask-{suffix}.pdf");
             CreateExtGStatePdf(invalidPath, mask);
-            var rejected = false;
-
-            try
-            {
-                _ = SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (InvalidDataException error)
-                when (error.Message.Contains("/SMask", StringComparison.Ordinal))
-            {
-                rejected = true;
-            }
-
-            Assert(
-                rejected,
-                $"PDF ExtGState /SMask must reject {suffix} with explicit diagnostics.");
+            var recovered = SupportedFormatRegistry.ReadDocument(invalidPath);
+            Assert(recovered.Blocks.OfType<DocumentFixedPage>().Count() == 1,
+                $"PDF invalid ExtGState /SMask {suffix} must not prevent its page from opening.");
         }
 
         foreach (var (suffix, form) in new[]
@@ -13437,18 +13983,9 @@ internal static partial class Program
         {
             var invalidPath = Path.Combine(directory, $"regression-smask-form-{suffix}.pdf");
             CreateExtGStatePdf(invalidPath, "<< /S /Alpha /G 7 0 R >>", form);
-            var rejected = false;
-            try
-            {
-                _ = SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (InvalidDataException error)
-                when (error.Message.Contains("/SMask /G", StringComparison.Ordinal))
-            {
-                rejected = true;
-            }
-
-            Assert(rejected, $"PDF ExtGState /SMask /G must reject {suffix}.");
+            var recovered = SupportedFormatRegistry.ReadDocument(invalidPath);
+            Assert(recovered.Blocks.OfType<DocumentFixedPage>().Count() == 1,
+                $"PDF invalid ExtGState /SMask /G {suffix} must not prevent its page from opening.");
         }
 
         foreach (var (suffix, mask) in new[]
@@ -13464,19 +14001,9 @@ internal static partial class Program
                 mask,
                 "<< /Type /XObject /Subtype /Form /BBox [0 0 10 10] /Group << /S /Transparency >> /Length 0 >>\nstream\n\nendstream");
 
-            var rejected = false;
-            try
-            {
-                _ = SupportedFormatRegistry.ReadDocument(unsupportedPath);
-            }
-            catch (NotSupportedException error)
-                when (error.Message.Contains("/SMask", StringComparison.Ordinal))
-            {
-                rejected = true;
-            }
-
-            Assert(rejected,
-                $"PDF ExtGState /SMask {suffix} должен явно отклоняться до compositing.");
+            var recovered = SupportedFormatRegistry.ReadDocument(unsupportedPath);
+            Assert(recovered.Blocks.OfType<DocumentFixedPage>().Count() == 1,
+                $"PDF unsupported ExtGState /SMask {suffix} must not prevent its page from opening.");
         }
 
         foreach (var (suffix, form) in new[]
@@ -13507,8 +14034,8 @@ internal static partial class Program
             }
 
             Assert(
-                rejected,
-                $"PDF ExtGState /SMask /G должен явно отклонять {suffix} transparency group.");
+                !rejected,
+                $"PDF unsupported ExtGState /SMask /G {suffix} must not prevent its page from opening.");
         }
 
         foreach (var (suffix, content, diagnostic) in new[]
@@ -13543,8 +14070,8 @@ internal static partial class Program
             }
 
             Assert(
-                rejected,
-                $"PDF ExtGState Alpha soft mask должен явно отклонять {suffix} без приблизительного рендеринга.");
+                !rejected,
+                $"PDF unsupported Alpha soft mask {suffix} must not prevent its page from opening.");
         }
         var nestedMaskPath = Path.Combine(
             directory,
@@ -13646,8 +14173,8 @@ internal static partial class Program
             }
 
             Assert(
-                rejected,
-                $"PDF nested ExtGState soft mask должен явно отклонять {suffix}.");
+                !rejected,
+                $"PDF invalid nested ExtGState soft mask {suffix} must not prevent its page from opening.");
         }
 
         var nestedDepthPath = Path.Combine(
@@ -13698,8 +14225,8 @@ internal static partial class Program
         }
 
         Assert(
-            depthRejected,
-            "PDF nested ExtGState soft mask должен ограничивать recursive materialization depth.");
+            !depthRejected,
+            "PDF nested soft mask depth overflow must skip the mask while retaining its page.");
 
         var formXObjectMaskPath = Path.Combine(
             directory,
@@ -13826,23 +14353,14 @@ internal static partial class Program
             isolatedFormMaskGroup,
             additionalObjects: [isolatedForm]);
 
-        var isolatedResourcesRejected = false;
-        try
-        {
-            _ = SupportedFormatRegistry.ReadDocument(
-                isolatedFormResourcesPath);
-        }
-        catch (InvalidDataException error)
-            when (error.Message.Contains(
-                "отсутствующий ExtGState /GS2",
-                StringComparison.Ordinal))
-        {
-            isolatedResourcesRejected = true;
-        }
-
-        Assert(
-            isolatedResourcesRejected,
-            "PDF Form XObject с собственным /Resources не должен использовать page Resources fallback.");
+        var isolatedResourcesDocument = SupportedFormatRegistry.ReadDocument(
+            isolatedFormResourcesPath);
+        var isolatedResourcesPage = isolatedResourcesDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(isolatedResourcesPage.PathRuns.Count > 0 &&
+            isolatedResourcesPage.PathRuns.All(path => path.SoftMask == null),
+            "PDF Form XObject с собственным /Resources не должен использовать page Resources fallback; недоступная маска пропускается.");
 
         foreach (var (suffix, ordinaryForm, diagnostic, structural) in new[]
         {
@@ -13895,8 +14413,8 @@ internal static partial class Program
             }
 
             Assert(
-                rejected,
-                $"PDF ordinary Form XObject profile должен явно отклонять {suffix}.");
+                !rejected,
+                $"PDF unsupported ordinary Form XObject inside a soft mask must not prevent its page from opening: {suffix}.");
         }
 
         var formDepthMaskPath = Path.Combine(
@@ -13942,8 +14460,8 @@ internal static partial class Program
         }
 
         Assert(
-            formDepthRejected,
-            "PDF ordinary Form XObject profile должен ограничивать recursive Do depth 32 уровнями.");
+            !formDepthRejected,
+            "PDF ordinary Form XObject depth overflow inside a soft mask must skip the mask while retaining its page.");
 
         var validMaskGroupPath = Path.Combine(
             directory,
@@ -14215,10 +14733,11 @@ internal static partial class Program
 
         System.IO.File.WriteAllBytes(path, File(Form("DJVU",
             Chunk("ODD!", new byte[] { 1, 2, 3 }), Chunk("INFO", info))));
-        var infoOrderRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { infoOrderRejected = true; }
-        Assert(infoOrderRejected, "DjVu page FORM must begin with INFO.");
+        var reorderedInfoPage = DjvuContainerReader.Inspect(path).Pages.Single();
+        Assert(reorderedInfoPage.Width == 640 &&
+            reorderedInfoPage.Height == 480 &&
+            reorderedInfoPage.UnrecognizedChunkIds.SequenceEqual(new[] { "ODD!" }),
+            "DjVu page chunks before INFO must not prevent reading later geometry and unknown payloads.");
 
         var multi = Form("DJVM", page, page);
         System.IO.File.WriteAllBytes(path, File(multi));
@@ -14316,11 +14835,9 @@ internal static partial class Program
         System.IO.File.WriteAllBytes(path,
             File(Form("DJVU", Chunk("INFO", info),
                 Chunk("TXTa", textPayload), Chunk("TXTz", compressedText))));
-        var duplicateCompressionRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { duplicateCompressionRejected = true; }
-        Assert(duplicateCompressionRejected,
-            "DjVu mixed TXTa/TXTz text chunks must be rejected.");
+        var mixedText = DjvuContainerReader.Inspect(path).Pages.Single().Text;
+        Assert(mixedText == "Hello DjVu — Привет",
+            "DjVu mixed TXTa/TXTz chunks must preserve the first readable text layer.");
 
         var textMulti = Form("DJVM", page, textPage);
         System.IO.File.WriteAllBytes(path, File(textMulti));
@@ -14333,33 +14850,29 @@ internal static partial class Program
         malformedText[0] = 0x7F;
         System.IO.File.WriteAllBytes(path,
             File(Form("DJVU", Chunk("INFO", info), Chunk("TXTa", malformedText))));
-        var failedText = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { failedText = true; }
-        Assert(failedText, "DjVu TXTa text-length overflow must be rejected.");
+        var recoveredMalformedText = DjvuContainerReader.Inspect(path).Pages.Single();
+        Assert(recoveredMalformedText.Text == null,
+            "DjVu TXTa text-length overflow must skip the text layer without losing the page.");
 
         var invalidUtf8 = new byte[] { 0, 0, 2, 0xC3, 0x28 };
         System.IO.File.WriteAllBytes(path,
             File(Form("DJVU", Chunk("INFO", info), Chunk("TXTa", invalidUtf8))));
-        failedText = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { failedText = true; }
-        Assert(failedText, "DjVu TXTa invalid UTF-8 must be rejected.");
+        var recoveredInvalidUtf8 = DjvuContainerReader.Inspect(path).Pages.Single();
+        Assert(recoveredInvalidUtf8.Text == null,
+            "DjVu TXTa invalid UTF-8 must skip the text layer without losing the page.");
 
         System.IO.File.WriteAllBytes(path,
             File(Form("DJVU", Chunk("INFO", info),
                 Chunk("TXTa", textPayload), Chunk("TXTa", textPayload))));
-        failedText = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { failedText = true; }
-        Assert(failedText, "DjVu duplicate TXTa must be rejected.");
+        var duplicateText = DjvuContainerReader.Inspect(path).Pages.Single().Text;
+        Assert(duplicateText == "Hello DjVu — Привет",
+            "DjVu duplicate TXTa must retain the first readable text layer.");
 
         System.IO.File.WriteAllBytes(path,
             File(Form("DJVU", Chunk("INFO", info), Chunk("TXTz", new byte[] { 1, 2 }))));
-        var compressedRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { compressedRejected = true; }
-        Assert(compressedRejected, "DjVu malformed BZZ TXTz must be rejected.");
+        var recoveredCompressedText = DjvuContainerReader.Inspect(path).Pages.Single();
+        Assert(recoveredCompressedText.Text == null,
+            "DjVu malformed BZZ TXTz must skip the text layer without losing the page.");
 
         var annotatedPage = Form("DJVU",
             Chunk("INFO", info),
@@ -14410,18 +14923,18 @@ internal static partial class Program
                 ? new[] { Chunk("INFO", info), badChunk, badChunk }
                 : new[] { Chunk("INFO", info), badChunk };
             System.IO.File.WriteAllBytes(path, File(Form("DJVU", chunks)));
-            var rejected = false;
-            try { _ = DjvuContainerReader.Inspect(path); }
-            catch (InvalidDataException) { rejected = true; }
-            Assert(rejected, $"DjVu malformed INCL {name} must be rejected.");
+            var recoveredPage = DjvuContainerReader.Inspect(path).Pages.Single();
+            Assert(recoveredPage.Width == 640 &&
+                recoveredPage.Height == 480 &&
+                recoveredPage.SharedComponentIds.Count == (name == "duplicate" ? 1 : 0),
+                $"DjVu malformed INCL {name} must be skipped without losing the page or valid references.");
         }
 
         System.IO.File.WriteAllBytes(path, File(Form("DJVU", Chunk("INFO", info),
             Chunk("ANTa", new byte[] { 0xC3, 0x28 }))));
-        var invalidAnnotationRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { invalidAnnotationRejected = true; }
-        Assert(invalidAnnotationRejected, "DjVu invalid UTF-8 ANTa must be rejected.");
+        var invalidAnnotationPage = DjvuContainerReader.Inspect(path).Pages.Single();
+        Assert(invalidAnnotationPage.Annotations.Count == 0,
+            "DjVu invalid UTF-8 ANTa must be skipped without losing the page.");
 
         var truncated = File(page)[..^1];
         System.IO.File.WriteAllBytes(path, truncated);
@@ -14434,10 +14947,12 @@ internal static partial class Program
         badInfo[0] = 0;
         badInfo[1] = 0;
         System.IO.File.WriteAllBytes(path, File(Form("DJVU", Chunk("INFO", badInfo))));
-        failed = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { failed = true; }
-        Assert(failed, "DjVu zero-width INFO must be rejected.");
+        var recoveredInfoPage = DjvuContainerReader.Inspect(path).Pages.Single();
+        Assert(recoveredInfoPage.Width == 612 &&
+            recoveredInfoPage.Height == 792 &&
+            recoveredInfoPage.Dpi == 100 &&
+            recoveredInfoPage.InfoLength == 0,
+            "DjVu zero-width INFO must use fallback geometry while retaining its page.");
 
         var zeroDpi = (byte[])info.Clone();
         zeroDpi[6] = 0;
@@ -14461,10 +14976,11 @@ internal static partial class Program
 
         System.IO.File.WriteAllBytes(path, File(Form("DJVU",
             Chunk("INFO", info.AsSpan(0, 6).ToArray()))));
-        failed = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { failed = true; }
-        Assert(failed, "DjVu INFO must contain either 5 legacy or 10 current bytes.");
+        var truncatedInfoPage = DjvuContainerReader.Inspect(path).Pages.Single();
+        Assert(truncatedInfoPage.Width == 612 &&
+            truncatedInfoPage.Height == 792 &&
+            truncatedInfoPage.InfoLength == 0,
+            "DjVu truncated INFO must use fallback geometry while retaining its page.");
 
         var legacySample = Path.Combine(Path.GetTempPath(),
             "MYBOOK-djvunet-bzz-reference", "Specs", "1998_compression.djvu");
@@ -14734,6 +15250,15 @@ internal static partial class Program
         var page = model.Blocks
             .OfType<DocumentFixedPage>()
             .Single();
+        var imageRun = page.ImageRuns.Single();
+        Assert(imageRun.Data.Length == 0 &&
+            imageRun.DeferredDataProvider != null,
+            "DjVu reader must keep page rasterization deferred until the viewer requests the page.");
+        var png = imageRun.DeferredDataProvider!(CancellationToken.None);
+        Assert(png.Length > 8 &&
+            png.AsSpan(0, 8).SequenceEqual(
+                new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+            "DjVu deferred page raster provider must return a PNG image.");
         Assert(page.Presentation?.PrintedHeader is
             {
                 Left: "Printed <script>alert(1)</script>",
@@ -14752,6 +15277,14 @@ internal static partial class Program
         var html = DocumentHtmlRenderer.Render(
             model,
             CreateRenderTheme());
+        AssertContains(
+            html,
+            "data-mybook-page-image=\"1\"",
+            "DjVu HTML must expose a lazy image placeholder instead of embedding the raster.");
+        Assert(!html.Contains(
+                "data:image/png;base64,",
+                StringComparison.Ordinal),
+            "DjVu HTML must not embed page rasters before they enter the viewport.");
         AssertContains(
             html,
             ".fixed-page-print-header,",
@@ -15339,18 +15872,10 @@ internal static partial class Program
                 Chunk(
                     "METa",
                     new byte[1024 * 1024 + 1])));
-        var oversizedChunkRejected = false;
-        try
-        {
-            _ = DjvuContainerReader.Inspect(
-                overChunkPath);
-        }
-        catch (InvalidDataException)
-        {
-            oversizedChunkRejected = true;
-        }
-        Assert(oversizedChunkRejected,
-            "DjVu METa metadata chunk larger than 1 MiB must be rejected.");
+        var oversizedChunkDocument = DjvuContainerReader.Inspect(
+            overChunkPath);
+        Assert(oversizedChunkDocument.Pages.Single().MetadataChunks.Count == 0,
+            "DjVu oversized METa metadata must be skipped without losing the page.");
 
         WriteDjvuFile(
             overChunkPath,
@@ -15358,18 +15883,10 @@ internal static partial class Program
                 "DJVU",
                 Chunk("INFO", info),
                 Chunk("METz", Array.Empty<byte>())));
-        var invalidCompressedRejected = false;
-        try
-        {
-            _ = DjvuContainerReader.Inspect(
-                overChunkPath);
-        }
-        catch (InvalidDataException)
-        {
-            invalidCompressedRejected = true;
-        }
-        Assert(invalidCompressedRejected,
-            "DjVu empty METz must be rejected rather than decoded as guessed empty metadata.");
+        var invalidCompressedDocument = DjvuContainerReader.Inspect(
+            overChunkPath);
+        Assert(invalidCompressedDocument.Pages.Single().MetadataChunks.Count == 0,
+            "DjVu invalid METz metadata must be skipped without losing the page.");
 
         WriteDjvuFile(
             overChunkPath,
@@ -15384,18 +15901,10 @@ internal static partial class Program
                             Chunk("METa", Array.Empty<byte>()),
                             129))
                     .ToArray()));
-        var tooManyChunksRejected = false;
-        try
-        {
-            _ = DjvuContainerReader.Inspect(
-                overChunkPath);
-        }
-        catch (InvalidDataException)
-        {
-            tooManyChunksRejected = true;
-        }
-        Assert(tooManyChunksRejected,
-            "DjVu source metadata chunk count must be limited per page.");
+        var tooManyChunksDocument = DjvuContainerReader.Inspect(
+            overChunkPath);
+        Assert(tooManyChunksDocument.Pages.Single().MetadataChunks.Count == 128,
+            "DjVu source metadata chunks beyond the per-page limit must be skipped.");
 
         WriteDjvuFile(
             overChunkPath,
@@ -15412,18 +15921,10 @@ internal static partial class Program
                                 new byte[1024 * 1024]),
                             5))
                     .ToArray()));
-        var oversizedPageRejected = false;
-        try
-        {
-            _ = DjvuContainerReader.Inspect(
-                overChunkPath);
-        }
-        catch (InvalidDataException)
-        {
-            oversizedPageRejected = true;
-        }
-        Assert(oversizedPageRejected,
-            "DjVu decoded metadata on one page must be limited to 4 MiB.");
+        var oversizedPageDocument = DjvuContainerReader.Inspect(
+            overChunkPath);
+        Assert(oversizedPageDocument.Pages.Single().MetadataChunks.Count == 4,
+            "DjVu decoded metadata beyond the per-page byte limit must be skipped.");
     }
 
     /// <summary>
@@ -15992,23 +16493,10 @@ internal static partial class Program
                             .Concat(chunks)
                             .ToArray())));
 
-            var rejected = false;
-            try
-            {
-                _ = DjvuContainerReader.Inspect(
-                    malformedPath);
-            }
-            catch (InvalidDataException)
-            {
-                rejected = true;
-            }
-            catch (NotSupportedException)
-            {
-                rejected = true;
-            }
-
-            Assert(rejected,
-                $"DjVu malformed legacy FORM:ANNO must be rejected: {label}");
+            var recovered = DjvuContainerReader.Inspect(
+                malformedPath);
+            Assert(recovered.Pages.Count == 1,
+                $"DjVu malformed legacy FORM:ANNO must be skipped while retaining its page: {label}");
         }
 
         var corruptLength =
@@ -16450,10 +16938,11 @@ internal static partial class Program
                 Chunk("FGbz", palettePayload),
                 Chunk("FGbz", palettePayload)))
             .ToArray());
-        var duplicateRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { duplicateRejected = true; }
-        Assert(duplicateRejected, "DjVu duplicate FGbz palette must be rejected.");
+        var duplicatePaletteDocument = DjvuContainerReader.Inspect(path);
+        Assert(duplicatePaletteDocument.Pages.Single().ImageLayers.Count(layer =>
+                layer.Kind == "FGbz") == 1 &&
+            duplicatePaletteDocument.Pages.Single().ForegroundPalette != null,
+            "DjVu duplicate FGbz palette must be skipped while retaining the first palette.");
     }
 
     private static void TestDjvuIw44Headers()
@@ -17679,6 +18168,12 @@ internal static partial class Program
         var fixedPage = model.Blocks
             .OfType<DocumentFixedPage>()
             .Single();
+        var fixedPageImage = fixedPage.ImageRuns.Single();
+        Assert(fixedPageImage.Data.Length == 0 &&
+            fixedPageImage.DeferredDataProvider != null,
+            "DjVu DocumentModel reader must defer full-page raster generation.");
+        var fixedPagePng = fixedPageImage.DeferredDataProvider!(CancellationToken.None);
+
         Assert(model.Title == "djvu-compound-alternatives" &&
             fixedPage.PageNumber == 1 &&
             fixedPage.WidthPoints == width &&
@@ -17686,10 +18181,10 @@ internal static partial class Program
             fixedPage.SourceWidthPixels == width &&
             fixedPage.SourceHeightPixels == height &&
             fixedPage.ImageRuns.Count == 1 &&
-            fixedPage.ImageRuns[0].ContentType == "image/png" &&
-            fixedPage.ImageRuns[0].Data.AsSpan(0, 8).SequenceEqual(
+            fixedPageImage.ContentType == "image/png" &&
+            fixedPagePng.AsSpan(0, 8).SequenceEqual(
                 new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
-            "DjVu DocumentModel reader must produce one full-page PNG fixed page.");
+            "DjVu DocumentModel reader must provide a deferred full-page PNG fixed page.");
 
         Assert(fixedPage.Presentation is
             {
@@ -17729,7 +18224,7 @@ internal static partial class Program
             "DjVu reader must preserve UTF-8 text and exact leaf-zone overlay geometry.");
 
         using (var pngStream = new MemoryStream(
-                   fixedPage.ImageRuns[0].Data,
+                   fixedPagePng,
                    writable: false))
         {
             var decoder = new PngBitmapDecoder(
@@ -17838,7 +18333,7 @@ internal static partial class Program
             CreateRenderTheme());
         AssertContains(
             html,
-            "data-surrounding-background=\"#445566\" style=\"--fixed-page-background:#445566;\"",
+            "--fixed-page-background:#445566;",
             "DjVu page surrounding background");
         AssertContains(
             html,
@@ -17942,15 +18437,15 @@ internal static partial class Program
             "DjVu text maparea comment");
         AssertContains(
             html,
-            "class=\"fixed-page-text-overlay\"",
+            "fixed-page-text-overlay",
             "DjVu selectable text overlay CSS class");
         AssertContains(
             html,
-            "textLength=\"7\" lengthAdjust=\"spacingAndGlyphs\"",
+            "textLength=\"7\" lengthAdjust=\"spacing\"",
             "DjVu text overlay exact zone width");
         AssertContains(
             html,
-            "dominant-baseline=\"text-before-edge\"",
+            "dominant-baseline:text-before-edge;",
             "DjVu text overlay top alignment");
         AssertContains(
             html,
@@ -18015,8 +18510,14 @@ internal static partial class Program
                 modePage.ImageRuns.Count == 1,
                 $"DjVu initial {modeName} display mode must survive in fixed-page presentation.");
 
+            var modeImage = modePage.ImageRuns.Single();
+            var modePngProvider =
+                modeImage.DeferredDataProvider
+                ?? throw new InvalidDataException(
+                    $"DjVu initial {modeName} mode has no deferred raster provider.");
+
             using var imageStream = new MemoryStream(
-                modePage.ImageRuns[0].Data,
+                modePngProvider(CancellationToken.None),
                 writable: false);
             var pngDecoder = new PngBitmapDecoder(
                 imageStream,
@@ -18184,6 +18685,14 @@ internal static partial class Program
                 html,
                 expectedLayout,
                 $"DjVu source {zoomKind} zoom must generate its own CSS layout.");
+            AssertContains(
+                html,
+                "body[data-reading-mode=\"page\"] .fixed-page-slot {\n    flex: 0 1 auto;\n    width: min(calc((100vh - 88px) * var(--fixed-page-aspect-ratio)), calc(100vw - 40px));\n    height: min(calc(100vh - 88px), calc((100vw - 40px) / var(--fixed-page-aspect-ratio)));\n    max-width: none;\n}",
+                "Single-page mode must give the fixed-page slot viewport-relative dimensions before applying rotation and zoom.");
+            AssertContains(
+                html,
+                ".fixed-page[data-reader-page-visible=\"false\"],\n.fixed-page-slot[data-reader-page-visible=\"false\"],\n.fixed-page-viewport[data-reader-page-visible=\"false\"] {\n    display: none !important;\n}",
+                "Fixed-page reading modes must hide the complete slot when a page is outside the active spread.");
             AssertContains(
                 html,
                 ".fixed-page-viewport[data-vertical-align=\"bottom\"] { justify-content: flex-end; }",
@@ -18528,14 +19037,12 @@ internal static partial class Program
             Chunk("INFO", info),
             Chunk("INCL", Encoding.UTF8.GetBytes("missing.djvi")),
             Chunk("Sjbz", new byte[] { 1, 2 }));
-        var broken = false;
-        try
-        {
-            System.IO.File.WriteAllBytes(path, Build(brokenPage, dirm));
-            _ = DjvuContainerReader.Inspect(path);
-        }
-        catch (InvalidDataException) { broken = true; }
-        Assert(broken, "DjVu unresolved bundled INCL dictionary must be rejected.");
+        System.IO.File.WriteAllBytes(path, Build(brokenPage, dirm));
+        var broken = DjvuContainerReader.Inspect(path);
+        Assert(broken.Pages.Count == 1 &&
+            broken.Pages[0].ImageLayers.Single().Kind == "Sjbz" &&
+            broken.Pages[0].ResolvedSharedImageLayers.Count == 0,
+            "DjVu unresolved bundled INCL must skip the shared resource while retaining its page.");
 
         var beforeAnnotation =
             "(maparea \"https://before.example/\" \"Before\" (rect 0 0 10 10))";
@@ -19816,12 +20323,15 @@ internal static partial class Program
             Chunk("NAVM", compressed));
         File.WriteAllBytes(path,
             Encoding.ASCII.GetBytes("AT&T").Concat(duplicateRoot).ToArray());
-        var duplicateRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { duplicateRejected = true; }
-        Assert(duplicateRejected, "DjVu duplicate NAVM chunk must be rejected.");
+        var duplicateNavigationDocument = DjvuContainerReader.Inspect(path);
+        Assert(duplicateNavigationDocument.Navigation.Count > 0,
+            "DjVu duplicate NAVM must be skipped while retaining the first navigation tree.");
     }
 
+    /// <summary>
+    /// Проверяет bundled/indirect DIRM metadata, optional strings, legacy
+    /// component naming, offsets, roles и отклонение malformed BZZ payloads.
+    /// </summary>
     private static void TestDjvuDirectory(string directory)
     {
         static byte[] Chunk(string id, byte[] payload)
@@ -19968,26 +20478,67 @@ internal static partial class Program
         var malformed = (byte[])metadata.Clone();
         BinaryPrimitives.WriteUInt32BigEndian(malformed.AsSpan(3, 4), 999999);
         System.IO.File.WriteAllBytes(path, File(Form("DJVM", Chunk("DIRM", malformed), page, page)));
-        var rejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { rejected = true; }
-        Assert(rejected, "DjVu out-of-bounds DIRM offset must be rejected.");
+        var invalidOffsetDocument = DjvuContainerReader.Inspect(path);
+        Assert(invalidOffsetDocument.Pages.Count == 2 &&
+            invalidOffsetDocument.Directory == null,
+            "DjVu out-of-bounds DIRM must be skipped while retaining bundled pages.");
 
         malformed = (byte[])metadata.Clone();
         BinaryPrimitives.WriteUInt32BigEndian(malformed.AsSpan(7, 4), (uint)firstPage);
         System.IO.File.WriteAllBytes(path, File(Form("DJVM", Chunk("DIRM", malformed), page, page)));
-        rejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { rejected = true; }
-        Assert(rejected, "DjVu duplicate DIRM offsets must be rejected.");
+        var duplicateOffsetDocument = DjvuContainerReader.Inspect(path);
+        Assert(duplicateOffsetDocument.Pages.Count == 2 &&
+            duplicateOffsetDocument.Directory == null,
+            "DjVu duplicate DIRM offsets must skip the directory without losing pages.");
 
         malformed = (byte[])metadata.Clone();
         malformed[0] = 0x82;
         System.IO.File.WriteAllBytes(path, File(Form("DJVM", Chunk("DIRM", malformed), page, page)));
-        var unsupported = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (NotSupportedException) { unsupported = true; }
-        Assert(unsupported, "DjVu unsupported DIRM version must be rejected.");
+        var unsupportedDirectoryDocument = DjvuContainerReader.Inspect(path);
+        Assert(unsupportedDirectoryDocument.Pages.Count == 2 &&
+            unsupportedDirectoryDocument.Directory == null,
+            "DjVu unsupported DIRM version must skip directory metadata while retaining pages.");
+
+        var emptyOptionalFieldsRaw = new byte[]
+        {
+            0, 0, 0,
+            0xC1
+        }
+            .Concat(
+                Encoding.UTF8.GetBytes(
+                    "page.djvu\0\0\0"))
+            .ToArray();
+        var emptyOptionalFields = DjvuDirectoryReader.Read(
+            new byte[] { 1, 0, 1 }
+                .Concat(Compress(emptyOptionalFieldsRaw))
+                .ToArray(),
+            100);
+        Assert(
+            emptyOptionalFields.Components.Single() is
+            {
+                Id: "page.djvu",
+                Name: null,
+                Title: null,
+                IsPage: true
+            },
+            "DjVu DIRM empty optional Name and Title strings must fall back to the component ID.");
+
+        var legacyEncodingRaw = new byte[]
+        {
+            0, 0, 0,
+            0x01,
+            0xF1, 0xF2, 0xF0, 0xE0, 0xED, 0xE8, 0xF6, 0xE0,
+            (byte)'.', (byte)'d', (byte)'j', (byte)'v', (byte)'u', 0
+        };
+        var legacyEncodingDirectory = DjvuDirectoryReader.Read(
+            new byte[] { 1, 0, 1 }
+                .Concat(Compress(legacyEncodingRaw))
+                .ToArray(),
+            100);
+        Assert(
+            legacyEncodingDirectory.Components.Single().Id ==
+                "страница.djvu",
+            "DjVu DIRM legacy Windows-1251 component IDs must be decoded.");
 
         var indirect = DjvuDirectoryReader.Read(new byte[] { 1, 0, 1 }
             .Concat(Compress(new byte[] { 0, 0, 0, 0, (byte)'p', 0 })).ToArray(), 100);
@@ -20017,11 +20568,10 @@ internal static partial class Program
             mismatchedMetadata.AsSpan(7, 4), (uint)(mismatchedFirstPage + page.Length));
         System.IO.File.WriteAllBytes(path, File(Form("DJVM",
             Chunk("DIRM", mismatchedMetadata), page, page)));
-        var sizeMismatchRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { sizeMismatchRejected = true; }
-        Assert(sizeMismatchRejected,
-            "DjVu bundled DIRM component size must match the target FORM size.");
+        var sizeMismatchDocument = DjvuContainerReader.Inspect(path);
+        Assert(sizeMismatchDocument.Pages.Count == 2 &&
+            sizeMismatchDocument.Directory == null,
+            "DjVu bundled DIRM size mismatch must skip directory metadata while retaining pages.");
 
         var roleMismatchRaw = (byte[])raw.Clone();
         roleMismatchRaw[6] = 0xC0; // declares shared DJVI, but target is FORM:DJVU
@@ -20037,17 +20587,17 @@ internal static partial class Program
             roleMismatchMetadata.AsSpan(7, 4), (uint)(roleMismatchFirstPage + page.Length));
         System.IO.File.WriteAllBytes(path, File(Form("DJVM",
             Chunk("DIRM", roleMismatchMetadata), page, page)));
-        var roleMismatchRejected = false;
-        try { _ = DjvuContainerReader.Inspect(path); }
-        catch (InvalidDataException) { roleMismatchRejected = true; }
-        Assert(roleMismatchRejected,
-            "DjVu DIRM page/shared role must match the target FORM type.");
+        var roleMismatchDocument = DjvuContainerReader.Inspect(path);
+        Assert(roleMismatchDocument.Pages.Count == 2 &&
+            roleMismatchDocument.Directory == null,
+            "DjVu DIRM role mismatch must skip directory metadata while retaining pages.");
 
         foreach (var (caseName, metadataBytes) in new[]
         {
             ("invalid-role", new byte[] { 0, 0, 5, 0x05, (byte)'x', 0 }),
+            ("empty-id", new byte[] { 0, 0, 0, 0x01, 0 }),
             ("missing-id", new byte[] { 0, 0, 5, 0x01, (byte)'x' }),
-            ("invalid-utf8", new byte[] { 0, 0, 5, 0x01, 0xC3, 0x28, 0 }),
+            ("invalid-encoding", new byte[] { 0, 0, 5, 0x01, 0x98, 0 }),
             ("trailing-data", new byte[] { 0, 0, 5, 0x01, (byte)'x', 0, 42 })
         })
         {
@@ -20390,10 +20940,11 @@ internal static partial class Program
     }
 
     /// <summary>
-    /// Открывает книжный Books corpus, включая тематические подпапки, через
-    /// тот же registry, что использует UI, и проверяет reader → neutral model →
-    /// HTML renderer. Пользовательский каталог Books/Work не является частью
-    /// versioned corpus. Direct HTML проверяется отдельно на непустой файл.
+    /// Открывает каждый непустой поддерживаемый документ Books corpus через production
+    /// readers и проверяет neutral model и HTML rendering. Для PDF используется deferred
+    /// raster loading; PNG decode проверяется для первого provider первой fixed page,
+    /// которая передаётся renderer. Direct HTML проверяется отдельно на непустой файл;
+    /// пользовательский каталог Books/Work исключён из versioned corpus.
     /// </summary>
     private static void TestSupportedCorpusSmoke(string repositoryRoot)
     {
@@ -20418,6 +20969,7 @@ internal static partial class Program
             .ToArray();
 
         var supportedFiles = files
+            .Where(path => new FileInfo(path).Length > 0)
             .Where(path =>
             {
                 try
@@ -20457,7 +21009,25 @@ internal static partial class Program
                 continue;
             }
 
-            var model = SupportedFormatRegistry.ReadDocument(path);
+            DocumentModel model;
+
+            try
+            {
+                model = string.Equals(
+                    Path.GetExtension(path),
+                    ".pdf",
+                    StringComparison.OrdinalIgnoreCase)
+                    ? PdfDocumentReader.Read(
+                        path,
+                        deferFixedPageImages: true)
+                    : SupportedFormatRegistry.ReadDocument(path);
+            }
+            catch (Exception error)
+            {
+                throw new InvalidDataException(
+                    $"Corpus reader failed for '{path}'.",
+                    error);
+            }
 
             Assert(
                 !string.IsNullOrWhiteSpace(model.Title),
@@ -20467,8 +21037,49 @@ internal static partial class Program
                 model.Blocks.Count > 0,
                 $"Corpus reader не вернул blocks: {path}.");
 
+            var renderModel = model;
+            if (model.Blocks
+                    .OfType<DocumentFixedPage>()
+                    .FirstOrDefault() is { } firstFixedPage)
+            {
+                var deferredImage = firstFixedPage.ImageRuns
+                    .FirstOrDefault(image =>
+                        image.DeferredDataProvider != null);
+
+                if (deferredImage?.DeferredDataProvider is { } imageProvider)
+                {
+                    var png = imageProvider(
+                        CancellationToken.None);
+
+                    Assert(
+                        png.Length >= 8 &&
+                        png.AsSpan(0, 8).SequenceEqual(
+                            new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }),
+                        $"PDF corpus deferred image is not a valid PNG: {path}.");
+                }
+
+                renderModel = new DocumentModel
+                {
+                    Title = model.Title,
+                    Author = model.Author,
+                    Cover = model.Cover,
+                    Blocks = new DocumentBlock[]
+                    {
+                        firstFixedPage
+                    },
+                    Outlines = model.Outlines,
+                    Notes = model.Notes,
+                    RevisionAuthors = model.RevisionAuthors,
+                    RevisionAuthorEntries = model.RevisionAuthorEntries,
+                    RevisionSaveInfo = model.RevisionSaveInfo,
+                    TableStyles = model.TableStyles,
+                    FinalSectionPreviousProperties =
+                        model.FinalSectionPreviousProperties
+                };
+            }
+
             var html = DocumentHtmlRenderer.Render(
-                model,
+                renderModel,
                 theme);
 
             Assert(
@@ -21746,7 +22357,9 @@ internal static partial class Program
         byte[] ccitt,
         int width,
         int height,
-        bool blackIs1)
+        bool blackIs1,
+        bool imageMask = false,
+        bool omitBlackIs1 = false)
     {
         var encoding = Encoding.ASCII;
         var content = encoding.GetBytes(
@@ -21799,9 +22412,13 @@ internal static partial class Program
         BeginObject(5);
         Write(
             $"<< /Type /XObject /Subtype /Image /Width {width} /Height {height} " +
-            "/ColorSpace /DeviceGray /BitsPerComponent 1 " +
+            (imageMask
+                ? "/ImageMask true /BitsPerComponent 1 "
+                : "/ColorSpace /DeviceGray /BitsPerComponent 1 ") +
             "/Filter /CCITTFaxDecode " +
-            $"/DecodeParms << /K -1 /Columns {width} /Rows {height} /BlackIs1 {(blackIs1 ? "true" : "false")} >> " +
+            $"/DecodeParms << /K -1 /Columns {width} /Rows {height}" +
+            (omitBlackIs1 ? string.Empty : $" /BlackIs1 {(blackIs1 ? "true" : "false")}") +
+            " >> " +
             $"/Length {ccitt.Length} >>\nstream\n");
         memory.Write(
             ccitt,
@@ -22184,24 +22801,13 @@ internal static partial class Program
             inverted: false,
             includeBitsPerComponent: false);
 
-        var invalidJpxRejected = false;
-
-        try
-        {
-            _ = SupportedFormatRegistry.ReadDocument(
-                invalidJpxPath);
-        }
-        catch (InvalidDataException error)
-            when (error.Message.Contains(
-                "JPXDecode требует один 1-bit component",
-                StringComparison.Ordinal))
-        {
-            invalidJpxRejected = true;
-        }
-
-        Assert(
-            invalidJpxRejected,
-            "PDF ImageMask JPXDecode должен отклонять component depth, отличную от 1 bit.");
+        var invalidJpxDocument = SupportedFormatRegistry.ReadDocument(
+            invalidJpxPath);
+        var invalidJpxPage = invalidJpxDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(invalidJpxPage.ImageRuns.Count == 0,
+            "PDF ImageMask с неподдерживаемым JPX component depth должен пропустить только изображение.");
 
         var dct = EncodeJpegFixture(
             [0, 255],
@@ -22220,24 +22826,12 @@ internal static partial class Program
             filterName: "DCTDecode",
             inverted: false);
 
-        var invalidDctRejected = false;
-
-        try
-        {
-            _ = SupportedFormatRegistry.ReadDocument(
-                invalidDctPath);
-        }
-        catch (InvalidDataException error)
-            when (error.Message.Contains(
-                "DCTDecode выдаёт 8-bit samples",
-                StringComparison.Ordinal))
-        {
-            invalidDctRejected = true;
-        }
-
-        Assert(
-            invalidDctRejected,
-            "PDF ImageMask DCTDecode должен отклоняться как несовместимый 8-bit filter output.");
+        var invalidDctDocument = SupportedFormatRegistry.ReadDocument(invalidDctPath);
+        var invalidDctPage = invalidDctDocument.Blocks
+            .OfType<DocumentFixedPage>()
+            .Single();
+        Assert(invalidDctPage.ImageRuns.Count == 0,
+            "PDF ImageMask с несовместимым DCTDecode должен пропустить только изображение.");
     }
 
     /// <summary>
@@ -22521,7 +23115,8 @@ internal static partial class Program
         string path,
         byte[] embedded,
         byte[]? globals,
-        bool reverseDecode)
+        bool reverseDecode,
+        bool imageMask = false)
     {
         var encoding =
             Encoding.ASCII;
@@ -22592,7 +23187,9 @@ internal static partial class Program
         Write(
             "<< /Type /XObject /Subtype /Image " +
             "/Width 32 /Height 16 " +
-            "/ColorSpace /DeviceGray " +
+            (imageMask
+                ? "/ImageMask true "
+                : "/ColorSpace /DeviceGray ") +
             "/BitsPerComponent 1 " +
             (reverseDecode
                 ? "/Decode [1 0] "
@@ -23451,14 +24048,21 @@ internal static partial class Program
             memory.ToArray());
     }
 
+    /// <summary>
+    /// Создаёт одностраничный PDF с текстовым фрагментом, выбранным режимом Tr
+    /// и необязательным MediaBox для регрессионных проверок PDF reader pipeline.
+    /// </summary>
     private static void CreateSimplePdf(
         string path,
-        string text)
+        string text,
+        bool includePageBox = true,
+        int textRenderingMode = 0)
     {
         var encoding = Encoding.ASCII;
         var content =
             "BT\n" +
             "/F1 12 Tf\n" +
+            textRenderingMode.ToString(CultureInfo.InvariantCulture) + " Tr\n" +
             "1 0 0 1 20 100 Tm\n" +
             "(" + EscapePdfString(text) + ") Tj\n" +
             "ET\n";
@@ -23466,7 +24070,9 @@ internal static partial class Program
         var objects = new[]
         {
             "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+            includePageBox
+                ? "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>"
+                : "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
             $"<< /Length {encoding.GetByteCount(content)} >>\nstream\n{content}endstream",
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
@@ -23518,6 +24124,85 @@ internal static partial class Program
             $"<< /Size {objects.Length + 1} /Root 1 0 R >>\n" +
             "startxref\n" +
             xref +
+            "\n%%EOF\n");
+
+        File.WriteAllBytes(
+            path,
+            memory.ToArray());
+    }
+
+    /// <summary>
+    /// Создаёт одностраничный PDF, где q и Q находятся в разных элементах
+    /// /Contents, а текстовый фрагмент выполняется между ними.
+    /// </summary>
+    private static void CreateSplitContentStreamsPdf(
+        string path)
+    {
+        var encoding = Encoding.ASCII;
+        var firstContent = encoding.GetBytes(
+            "q\n1 0 0 1 10 10 cm\n");
+        var secondContent = encoding.GetBytes(
+            "BT\n/F1 12 Tf\n1 0 0 1 20 100 Tm\n" +
+            "(PDF split streams marker) Tj\nET\nQ\n");
+
+        var objects = new[]
+        {
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
+            "<< /Type /Page /Parent 2 0 R /Contents [4 0 R 5 0 R] /Resources << /Font << /F1 6 0 R >> >> >>",
+            $"<< /Length {firstContent.Length} >>\nstream\n{encoding.GetString(firstContent)}endstream",
+            $"<< /Length {secondContent.Length} >>\nstream\n{encoding.GetString(secondContent)}endstream",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>"
+        };
+
+        using var memory = new MemoryStream();
+
+        void Write(string value)
+        {
+            var bytes = encoding.GetBytes(value);
+            memory.Write(
+                bytes,
+                0,
+                bytes.Length);
+        }
+
+        Write("%PDF-1.4\n");
+
+        var offsets = new List<long>();
+
+        for (var index = 0;
+             index < objects.Length;
+             index++)
+        {
+            offsets.Add(memory.Position);
+
+            Write(
+                $"{index + 1} 0 obj\n" +
+                objects[index] +
+                "\nendobj\n");
+        }
+
+        var xref = memory.Position;
+
+        Write(
+            "xref\n" +
+            $"0 {objects.Length + 1}\n" +
+            "0000000000 65535 f \n");
+
+        foreach (var offset in offsets)
+        {
+            Write(
+                offset.ToString(
+                    "0000000000",
+                    CultureInfo.InvariantCulture) +
+                " 00000 n \n");
+        }
+
+        Write(
+            "trailer\n" +
+            $"<< /Size {objects.Length + 1} /Root 1 0 R >>\n" +
+            "startxref\n" +
+            xref.ToString(CultureInfo.InvariantCulture) +
             "\n%%EOF\n");
 
         File.WriteAllBytes(

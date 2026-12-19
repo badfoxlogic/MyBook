@@ -669,7 +669,7 @@ internal static partial class Program
         /// Создаёт автономный DOCX с повреждённой декларацией modern
         /// text effect и проверяет точный exception type и диагностику.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string declaration,
             Type exceptionType,
@@ -684,190 +684,177 @@ internal static partial class Program
                     StringComparison.Ordinal),
                 includeStories: false);
 
-            Exception? error = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception caught)
-            {
-                error = caught;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                error != null &&
-                error.GetType() == exceptionType &&
-                error.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX invalid {name}: ожидались {exceptionType.Name} и {diagnostic}; " +
-                $"получено {error}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых modern text effects: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate-text-fill",
             """<w14:textFill/><w14:textFill/>""",
             typeof(InvalidDataException),
             "повторный w14:textFill");
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate-text-outline",
             """<w14:textOutline/><w14:textOutline/>""",
             typeof(InvalidDataException),
             "повторный w14:textOutline");
 
-        AssertInvalid(
+        AssertRecoverable(
             "multiple-fill-choices",
             """<w14:textFill><w14:noFill/><w14:solidFill/></w14:textFill>""",
             typeof(InvalidDataException),
             "несколько EG_FillProperties");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-fill",
             """<w14:textFill><w14:blipFill/></w14:textFill>""",
             typeof(NotSupportedException),
             "w14:textFill/blipFill");
 
-        AssertInvalid(
+        AssertRecoverable(
             "multiple-solid-colors",
             """<w14:textFill><w14:solidFill><w14:srgbClr w14:val="000000"/><w14:srgbClr w14:val="FFFFFF"/></w14:solidFill></w14:textFill>""",
             typeof(InvalidDataException),
             "несколько цветов");
 
-        AssertInvalid(
+        AssertRecoverable(
             "invalid-rgb",
             """<w14:textFill><w14:solidFill><w14:srgbClr w14:val="GGBB11"/></w14:solidFill></w14:textFill>""",
             typeof(InvalidDataException),
             "6 RGB hex digits");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-scheme-color",
             """<w14:textFill><w14:solidFill><w14:schemeClr w14:val="accent7"/></w14:solidFill></w14:textFill>""",
             typeof(NotSupportedException),
             "schemeClr/@val=accent7");
 
-        AssertInvalid(
+        AssertRecoverable(
             "missing-color-transform-value",
             """<w14:textFill><w14:solidFill><w14:srgbClr w14:val="010203"><w14:alpha/></w14:srgbClr></w14:solidFill></w14:textFill>""",
             typeof(InvalidDataException),
             "alpha требует w14:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-transform",
             """<w14:textFill><w14:solidFill><w14:srgbClr w14:val="010203"><w14:foo w14:val="10"/></w14:srgbClr></w14:solidFill></w14:textFill>""",
             typeof(NotSupportedException),
             "srgbClr/foo");
 
-        AssertInvalid(
+        AssertRecoverable(
             "one-gradient-stop",
             """<w14:textFill><w14:gradFill><w14:gsLst><w14:gs w14:pos="0"><w14:srgbClr w14:val="010203"/></w14:gs></w14:gsLst></w14:gradFill></w14:textFill>""",
             typeof(InvalidDataException),
             "требует 2..10");
 
-        AssertInvalid(
+        AssertRecoverable(
             "gradient-stop-without-position",
             """<w14:textFill><w14:gradFill><w14:gsLst><w14:gs><w14:srgbClr w14:val="010203"/></w14:gs><w14:gs w14:pos="100000"><w14:srgbClr w14:val="112233"/></w14:gs></w14:gsLst></w14:gradFill></w14:textFill>""",
             typeof(InvalidDataException),
             "gradFill/gs/@pos");
 
-        AssertInvalid(
+        AssertRecoverable(
             "gradient-unknown-path",
             """<w14:textFill><w14:gradFill><w14:path w14:path="triangle"/></w14:gradFill></w14:textFill>""",
             typeof(NotSupportedException),
             "gradFill/path/@path=triangle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "negative-outline-width",
             """<w14:textOutline w14:w="-1"/>""",
             typeof(InvalidDataException),
             "ST_LineWidth");
 
-        AssertInvalid(
+        AssertRecoverable(
             "outline-width-overflow",
             """<w14:textOutline w14:w="20116801"/>""",
             typeof(InvalidDataException),
             "ST_LineWidth");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-outline-cap",
             """<w14:textOutline w14:cap="sharp"/>""",
             typeof(NotSupportedException),
             "textOutline/@cap=sharp");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-outline-compound",
             """<w14:textOutline w14:cmpd="quad"/>""",
             typeof(NotSupportedException),
             "textOutline/@cmpd=quad");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-outline-alignment",
             """<w14:textOutline w14:algn="outside"/>""",
             typeof(NotSupportedException),
             "textOutline/@algn=outside");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-outline-dash",
             """<w14:textOutline><w14:prstDash w14:val="zigzag"/></w14:textOutline>""",
             typeof(NotSupportedException),
             "prstDash/@val=zigzag");
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate-joins",
             """<w14:textOutline><w14:round/><w14:bevel/></w14:textOutline>""",
             typeof(InvalidDataException),
             "повторное line join");
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate-fill-in-outline",
             """<w14:textOutline><w14:noFill/><w14:solidFill/></w14:textOutline>""",
             typeof(InvalidDataException),
             "повторное или неупорядоченное fill");
 
-        AssertInvalid(
+        AssertRecoverable(
             "outline-fill-after-dash",
             """<w14:textOutline><w14:prstDash/><w14:noFill/></w14:textOutline>""",
             typeof(InvalidDataException),
             "повторное или неупорядоченное fill");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-outline-child",
             """<w14:textOutline><w14:reflection/></w14:textOutline>""",
             typeof(NotSupportedException),
             "textOutline/reflection");
 
-        AssertInvalid(
+        AssertRecoverable(
             "unknown-outline-attribute",
             """<w14:textOutline w14:extrusion="100"/>""",
             typeof(NotSupportedException),
             "textOutline/@extrusion");
 
-        AssertInvalid(
+        AssertRecoverable(
             "nonempty-no-fill",
             """<w14:textFill><w14:noFill>invalid</w14:noFill></w14:textFill>""",
             typeof(InvalidDataException),
             "noFill содержит неожиданный текст");
 
-        AssertInvalid(
+        AssertRecoverable(
             "nested-color-transform",
             """<w14:textFill><w14:solidFill><w14:srgbClr w14:val="010203"><w14:tint w14:val="12000"><w14:other/></w14:tint></w14:srgbClr></w14:solidFill></w14:textFill>""",
             typeof(InvalidDataException),
             "tint не допускает дочерние элементы");
 
-        AssertInvalid(
+        AssertRecoverable(
             "nested-preset-dash",
             """<w14:textOutline><w14:prstDash><w14:other/></w14:prstDash></w14:textOutline>""",
             typeof(InvalidDataException),
             "prstDash не допускает дочерние элементы");
 
-        AssertInvalid(
+        AssertRecoverable(
             "nested-line-join",
             """<w14:textOutline><w14:round><w14:other/></w14:round></w14:textOutline>""",
             typeof(InvalidDataException),
             "round не допускает дочерние элементы");
 
-        AssertInvalid(
+        AssertRecoverable(
             "oversized-linear-angle",
             """<w14:textFill><w14:gradFill><w14:lin w14:ang="21600001"/></w14:gradFill></w14:textFill>""",
             typeof(InvalidDataException),

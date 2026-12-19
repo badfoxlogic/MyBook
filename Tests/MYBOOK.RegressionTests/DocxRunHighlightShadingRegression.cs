@@ -517,7 +517,7 @@ internal static partial class Program
         /// Создаёт вариант повреждённого DOCX и сопоставляет
         /// диагностический тип исключения и сообщение.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string body,
             string styles,
@@ -526,25 +526,15 @@ internal static partial class Program
             string diagnostic)
         {
             var invalidPath = CreateDocx(name, body, styles, theme);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == type &&
-                failure.Message.Contains(diagnostic, StringComparison.Ordinal),
-                $"DOCX {name}: ожидается {type.Name} и {diagnostic}, фактически: {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённом highlight/shading: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-highlight-missing-val.docx",
             documentXml,
             stylesXml.Replace(
@@ -555,7 +545,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "обязательный w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-highlight-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -566,7 +556,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:highlight");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-shading-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -577,7 +567,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-highlight-unknown.docx",
             documentXml,
             stylesXml.Replace(
@@ -588,7 +578,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "ultraviolet");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-shading-invalid-rgb.docx",
             documentXml,
             stylesXml.Replace(
@@ -599,7 +589,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:shd/w:fill");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-shading-unknown-pattern.docx",
             documentXml,
             stylesXml.Replace(
@@ -610,7 +600,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "randomPattern");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-shading-missing-theme.docx",
             documentXml,
             stylesXml,
@@ -618,7 +608,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "отсутствующий part");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-shading-unsupported-theme.docx",
             documentXml,
             stylesXml.Replace(

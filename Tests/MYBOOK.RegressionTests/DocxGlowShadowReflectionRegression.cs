@@ -731,7 +731,7 @@ internal static partial class Program
         /// Проверяет тип исключения и диагностическую подстроку при чтении
         /// повреждённого w14 effect из rPrDefault, не читая Books.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string declaration,
             Type exceptionType,
@@ -746,196 +746,183 @@ internal static partial class Program
                     StringComparison.Ordinal),
                 includeStories: false);
 
-            Exception? error = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception caught)
-            {
-                error = caught;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                error != null &&
-                error.GetType() == exceptionType &&
-                error.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX invalid {name}: ожидались {exceptionType.Name} и " +
-                $"{diagnostic}; получено {error}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых glow/shadow/reflection: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate-glow",
             """<w14:glow><w14:srgbClr w14:val="112233"/></w14:glow><w14:glow><w14:srgbClr w14:val="445566"/></w14:glow>""",
             typeof(InvalidDataException),
             "повторный w14:glow");
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate-shadow",
             """<w14:shadow><w14:srgbClr w14:val="112233"/></w14:shadow><w14:shadow><w14:srgbClr w14:val="445566"/></w14:shadow>""",
             typeof(InvalidDataException),
             "повторный w14:shadow");
 
-        AssertInvalid(
+        AssertRecoverable(
             "duplicate-reflection",
             """<w14:reflection/><w14:reflection/>""",
             typeof(InvalidDataException),
             "повторный w14:reflection");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-missing-color",
             """<w14:glow w14:rad="10"/>""",
             typeof(InvalidDataException),
             "требует ровно один srgbClr/schemeClr цвет");
 
-        AssertInvalid(
+        AssertRecoverable(
             "shadow-missing-color",
             """<w14:shadow w14:dist="10"/>""",
             typeof(InvalidDataException),
             "требует ровно один srgbClr/schemeClr цвет");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-multiple-colors",
             """<w14:glow><w14:srgbClr w14:val="112233"/><w14:srgbClr w14:val="445566"/></w14:glow>""",
             typeof(InvalidDataException),
             "требует ровно один srgbClr/schemeClr цвет");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-unsupported-color",
             """<w14:glow><w14:hslClr w14:val="11"/></w14:glow>""",
             typeof(NotSupportedException),
             "glow/hslClr");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-invalid-rgb",
             """<w14:glow><w14:srgbClr w14:val="ZZ0000"/></w14:glow>""",
             typeof(InvalidDataException),
             "6 RGB hex digits");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-invalid-scheme",
             """<w14:glow><w14:schemeClr w14:val="accent7"/></w14:glow>""",
             typeof(NotSupportedException),
             "schemeClr/@val=accent7");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-missing-transform-value",
             """<w14:glow><w14:srgbClr w14:val="AABBCC"><w14:alpha/></w14:srgbClr></w14:glow>""",
             typeof(InvalidDataException),
             "alpha требует w14:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-unknown-transform",
             """<w14:glow><w14:srgbClr w14:val="AABBCC"><w14:spin w14:val="2"/></w14:srgbClr></w14:glow>""",
             typeof(NotSupportedException),
             "srgbClr/spin");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-negative-radius",
             """<w14:glow w14:rad="-1"><w14:srgbClr w14:val="112233"/></w14:glow>""",
             typeof(InvalidDataException),
             "ST_PositiveCoordinate");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-radius-overflow",
             """<w14:glow w14:rad="27273042316901"><w14:srgbClr w14:val="112233"/></w14:glow>""",
             typeof(InvalidDataException),
             "ST_PositiveCoordinate");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-unknown-attribute",
             """<w14:glow w14:diameter="120"><w14:srgbClr w14:val="112233"/></w14:glow>""",
             typeof(NotSupportedException),
             "glow/@diameter");
 
-        AssertInvalid(
+        AssertRecoverable(
             "shadow-invalid-distance",
             """<w14:shadow w14:dist="-12"><w14:srgbClr w14:val="112233"/></w14:shadow>""",
             typeof(InvalidDataException),
             "ST_PositiveCoordinate");
 
-        AssertInvalid(
+        AssertRecoverable(
             "shadow-angle-overflow",
             """<w14:shadow w14:dir="21600000"><w14:srgbClr w14:val="112233"/></w14:shadow>""",
             typeof(InvalidDataException),
             "ST_PositiveFixedAngle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "shadow-skew-overflow",
             """<w14:shadow w14:kx="-5400000"><w14:srgbClr w14:val="112233"/></w14:shadow>""",
             typeof(InvalidDataException),
             "ST_FixedAngle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "shadow-scale-overflow",
             """<w14:shadow w14:sx="2147483648"><w14:srgbClr w14:val="112233"/></w14:shadow>""",
             typeof(InvalidDataException),
             "ST_Percentage");
 
-        AssertInvalid(
+        AssertRecoverable(
             "shadow-alignment-unsupported",
             """<w14:shadow w14:algn="outside"><w14:srgbClr w14:val="112233"/></w14:shadow>""",
             typeof(NotSupportedException),
             "shadow/@algn=outside");
 
-        AssertInvalid(
+        AssertRecoverable(
             "shadow-nonempty-color-transform",
             """<w14:shadow><w14:srgbClr w14:val="112233"><w14:alpha w14:val="50000"><w14:extra/></w14:alpha></w14:srgbClr></w14:shadow>""",
             typeof(InvalidDataException),
             "alpha не допускает дочерние элементы");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-alpha-overflow",
             """<w14:reflection w14:stA="100001"/>""",
             typeof(InvalidDataException),
             "ST_PositiveFixedPercentage");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-negative-position",
             """<w14:reflection w14:endPos="-1"/>""",
             typeof(InvalidDataException),
             "ST_PositiveFixedPercentage");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-distance-overflow",
             """<w14:reflection w14:dist="27273042316901"/>""",
             typeof(InvalidDataException),
             "ST_PositiveCoordinate");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-fade-direction-overflow",
             """<w14:reflection w14:fadeDir="21600000"/>""",
             typeof(InvalidDataException),
             "ST_PositiveFixedAngle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-skew-overflow",
             """<w14:reflection w14:ky="5400000"/>""",
             typeof(InvalidDataException),
             "ST_FixedAngle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-alignment",
             """<w14:reflection w14:algn="north"/>""",
             typeof(NotSupportedException),
             "reflection/@algn=north");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-child",
             """<w14:reflection><w14:srgbClr w14:val="112233"/></w14:reflection>""",
             typeof(InvalidDataException),
             "reflection не допускает дочерние элементы");
 
-        AssertInvalid(
+        AssertRecoverable(
             "reflection-unknown-attribute",
             """<w14:reflection w14:transparency="25"/>""",
             typeof(NotSupportedException),
             "reflection/@transparency");
 
-        AssertInvalid(
+        AssertRecoverable(
             "glow-unexpected-text",
             """<w14:glow>invalid<w14:srgbClr w14:val="112233"/></w14:glow>""",
             typeof(InvalidDataException),

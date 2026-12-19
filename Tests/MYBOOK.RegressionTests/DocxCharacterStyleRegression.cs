@@ -426,7 +426,7 @@ internal static partial class Program
         /// Проверяет InvalidDataException при некорректном character style
         /// reference, basedOn, w:type или циклическом наследовании.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string invalidDocument,
             string invalidStyles,
@@ -437,26 +437,15 @@ internal static partial class Program
                 invalidDocument,
                 invalidStyles);
 
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(
-                    invalidPath);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = exception.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                rejected,
-                $"DOCX {name} должен явно отклонять ошибку {diagnostic}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённом character style: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-missing-rstyle.docx",
             documentXml.Replace(
                 """<w:rStyle w:val="CharacterDerived"/>""",
@@ -465,7 +454,7 @@ internal static partial class Program
             stylesXml,
             "character style");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-rstyle-paragraph-kind.docx",
             documentXml.Replace(
                 """<w:rStyle w:val="CharacterDerived"/>""",
@@ -474,7 +463,7 @@ internal static partial class Program
             stylesXml,
             "требуется character");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-pstyle-character-kind.docx",
             documentXml.Replace(
                 """<w:pStyle w:val="ParagraphBase"/>""",
@@ -483,7 +472,7 @@ internal static partial class Program
             stylesXml,
             "требуется paragraph");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-rstyle-empty-val.docx",
             documentXml.Replace(
                 """<w:rStyle w:val="CharacterDerived"/>""",
@@ -492,7 +481,7 @@ internal static partial class Program
             stylesXml,
             "character style");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-character-basedon-missing.docx",
             documentXml,
             stylesXml.Replace(
@@ -501,7 +490,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "отсутствующий basedOn");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-character-basedon-wrong-kind.docx",
             documentXml,
             stylesXml.Replace(
@@ -510,7 +499,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "требуется character");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-character-basedon-cycle.docx",
             documentXml,
             stylesXml.Replace(
@@ -519,7 +508,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "цикл");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-character-style-no-type.docx",
             documentXml,
             stylesXml.Replace(

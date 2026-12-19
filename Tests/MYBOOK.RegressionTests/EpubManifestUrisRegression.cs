@@ -288,23 +288,22 @@ internal static partial class Program
                 useNcx: false,
                 firstHref: invalidHref);
 
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(
-                    path);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = exception.Message.Contains(
-                    "manifest href",
-                    StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                path);
+            var recoveredHtml = string.Join(
+                "\\n",
+                recovered.Blocks
+                    .OfType<DocumentHtmlBlock>()
+                    .Select(block => block.Html));
 
             Assert(
-                rejected,
-                $"EPUB должен явно отклонять некорректный manifest href: {invalidHref}.");
+                recoveredHtml.Contains(
+                    "UTF-8 filename chapter two",
+                    StringComparison.Ordinal) &&
+                !recoveredHtml.Contains(
+                    "Encoded path chapter one",
+                    StringComparison.Ordinal),
+                $"EPUB must skip the chapter with invalid manifest href '{invalidHref}' and keep subsequent readable spine content.");
         }
     }
 }

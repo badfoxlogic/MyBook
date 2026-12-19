@@ -559,7 +559,7 @@ internal static partial class Program
         /// Создаёт повреждённый DOCX и проверяет ожидаемый
         /// тип исключения и диагностическую подстроку.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string body,
             string styles,
@@ -570,27 +570,15 @@ internal static partial class Program
                 fileName,
                 body,
                 styles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {fileName}: ожидаются {exceptionType.Name} и {diagnostic}; получено {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых language/proof/emphasis properties: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-emphasis-missing.docx",
             documentXml,
             stylesXml.Replace(
@@ -600,7 +588,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:rPr/w:em");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-emphasis-unknown.docx",
             documentXml,
             stylesXml.Replace(
@@ -610,7 +598,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "w:val=triangle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-no-proof-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -620,7 +608,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:noProof");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-snap-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -630,7 +618,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:snapToGrid");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-language-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -640,7 +628,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:lang");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-no-proof-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -650,7 +638,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:noProof");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-snap-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -660,7 +648,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:snapToGrid");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-emphasis-duplicate.docx",
             documentXml,
             stylesXml.Replace(

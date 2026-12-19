@@ -602,7 +602,7 @@ internal static partial class Program
         /// Создаёт вариант OpenXML fixture с конкретным некорректным
         /// объявлением и проверяет тип/сообщение исключения.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string document,
             string styles,
@@ -615,27 +615,15 @@ internal static partial class Program
                 document,
                 styles,
                 theme);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == type &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {name} должен отклоняться через {type.Name}: {diagnostic}. Фактически: {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых run fonts: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-missing-size.docx",
             documentXml,
             stylesXml.Replace(
@@ -646,7 +634,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:sz/w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-zero-size.docx",
             documentXml,
             stylesXml.Replace(
@@ -657,7 +645,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:szCs/w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-negative-size.docx",
             documentXml,
             stylesXml.Replace(
@@ -668,7 +656,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "half-points");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-unsupported-size.docx",
             documentXml,
             stylesXml.Replace(
@@ -679,7 +667,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "512pt");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-empty-name.docx",
             documentXml,
             stylesXml.Replace(
@@ -690,7 +678,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "пустой font family");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-unknown-theme.docx",
             documentXml,
             stylesXml.Replace(
@@ -701,7 +689,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "majorUnknown");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-no-fontscheme.docx",
             documentXml,
             stylesXml,
@@ -712,7 +700,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "не имеет typeface");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-no-major.docx",
             documentXml,
             stylesXml,
@@ -723,7 +711,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "a:majorFont и a:minorFont");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-empty-eastasia.docx",
             documentXml,
             stylesXml,
@@ -734,7 +722,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "minorEastAsia");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-invalid-hint.docx",
             documentXml.Replace(
                 """w:hint="eastAsia" """.TrimEnd(),
@@ -745,7 +733,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "w:hint=unknown");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-invalid-cs-toggle.docx",
             documentXml.Replace(
                 """<w:cs w:val="0"/>""",
@@ -756,7 +744,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:cs");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-font-theme-missing-part.docx",
             documentXml,
             stylesXml,

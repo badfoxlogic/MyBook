@@ -7,6 +7,7 @@ using Book.Formats.Djvu;
 using Book.Formats.Epub;
 using Book.Formats.Fb2;
 using Book.Formats.Markdown;
+using Book.Formats.Mobi;
 using Book.Formats.Pdf;
 using Book.Formats.Rtf;
 using Book.Formats.Text;
@@ -23,6 +24,7 @@ internal static class SupportedFormatRegistry
     [
         new(".fb2", "FictionBook 2", "MYBOOK.Fb2File", Fb2DocumentReader.Read),
         new(".epub", "EPUB publication", "MYBOOK.EpubFile", EpubDocumentReader.Read),
+        new(".mobi", "Mobipocket eBook", "MYBOOK.MobiFile", MobiDocumentReader.Read),
         new(".html", "HTML document", "MYBOOK.HtmlFile", Reader: null, OpenDirectlyInWebView: true),
         new(".htm", "HTML document", "MYBOOK.HtmFile", Reader: null, OpenDirectlyInWebView: true),
         new(".txt", "Text document", "MYBOOK.TxtFile", TextDocumentReader.Read),

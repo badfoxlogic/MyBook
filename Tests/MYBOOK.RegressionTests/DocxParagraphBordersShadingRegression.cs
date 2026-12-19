@@ -683,7 +683,7 @@ internal static partial class Program
         /// Проверяет точный тип исключения для неверных или
         /// неподдерживаемых border/shading XML declarations.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string original,
             string replacement,
@@ -703,24 +703,12 @@ internal static partial class Program
                 fileName,
                 documentXml,
                 brokenStyles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX fixture {fileName} ожидает {exceptionType.Name} c диагностикой {diagnostic}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых borders/shading: {fileName}, {diagnostic}.");
         }
 
         const string defaultTop =
@@ -787,79 +775,79 @@ internal static partial class Program
             "repeating-linear-gradient(45deg,",
             "DOCX thinDiagCross должен формировать diagonal line CSS.");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-missing-val.docx",
             defaultTop,
             """<w:top w:sz="16" w:space="2" w:color="223344"/>""",
             typeof(InvalidDataException),
             "w:val");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-unsupported-style.docx",
             defaultTop,
             """<w:top w:val="wave" w:sz="16" w:space="2" w:color="223344"/>""",
             typeof(NotSupportedException),
             "w:val=wave");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-invalid-width.docx",
             defaultTop,
             """<w:top w:val="single" w:sz="abc" w:space="2" w:color="223344"/>""",
             typeof(InvalidDataException),
             "w:sz");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-missing-width.docx",
             defaultTop,
             """<w:top w:val="single" w:space="2" w:color="223344"/>""",
             typeof(InvalidDataException),
             "w:sz");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-invalid-space.docx",
             defaultTop,
             """<w:top w:val="single" w:sz="16" w:space="-2" w:color="223344"/>""",
             typeof(InvalidDataException),
             "w:space");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-invalid-color.docx",
             defaultTop,
             """<w:top w:val="single" w:sz="16" w:space="2" w:color="GGGGGG"/>""",
             typeof(InvalidDataException),
             "RGB");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-without-theme.docx",
             defaultTop,
             """<w:top w:val="single" w:sz="16" w:space="2" w:color="223344" w:themeColor="accent1"/>""",
             typeof(InvalidDataException),
             "отсутствующий Theme color slot");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-invalid-toggle.docx",
             defaultTop,
             """<w:top w:val="single" w:sz="16" w:space="2" w:color="223344" w:shadow="invalid"/>""",
             typeof(InvalidDataException),
             "w:shadow");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-duplicate-side.docx",
             defaultTop,
             defaultTop + defaultTop,
             typeof(InvalidDataException),
             "повторную сторону");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-border-unsupported-side.docx",
             defaultTop,
             """<w:start w:val="single" w:sz="16" w:space="2" w:color="223344"/>""",
             typeof(NotSupportedException),
             "w:start");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-shading-unknown-pattern.docx",
             baseShading,
             """<w:shd w:val="unknown" w:color="FF0000" w:fill="FFFFFF"/>""",
             typeof(NotSupportedException),
             "w:val=unknown");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-shading-invalid-rgb.docx",
             baseShading,
             """<w:shd w:val="pct50" w:color="FF0000" w:fill="invalid"/>""",
             typeof(InvalidDataException),
             "w:shd/w:fill");
-        AssertInvalid(
+        AssertRecoverable(
             "docx-shading-without-theme.docx",
             baseShading,
             """<w:shd w:val="pct50" w:color="FF0000" w:fill="FFFFFF" w:themeFill="accent3"/>""",

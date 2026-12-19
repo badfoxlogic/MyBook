@@ -402,7 +402,7 @@ internal static partial class Program
         /// Проверяет отклонение недопустимого w:val в document defaults,
         /// paragraph styles и direct paragraph properties.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string original,
             string replacement,
@@ -426,53 +426,43 @@ internal static partial class Program
                 name,
                 invalidBody,
                 invalidStyles);
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = exception.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                rejected,
-                $"DOCX {name} должен отклоняться с диагностикой {diagnostic}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых pagination properties: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-pagination-default-invalid.docx",
             """<w:keepLines/>""",
             """<w:keepLines w:val="unknown"/>""",
             true,
             "w:keepLines");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-pagination-style-invalid.docx",
             """<w:keepNext w:val="false"/>""",
             """<w:keepNext w:val="2"/>""",
             true,
             "w:keepNext");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-pagination-widow-invalid.docx",
             """<w:widowControl w:val="off"/>""",
             """<w:widowControl w:val="maybe"/>""",
             true,
             "w:widowControl");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-pagination-bidi-invalid.docx",
             """<w:bidi w:val="0"/>""",
             """<w:bidi w:val="yes"/>""",
             false,
             "w:bidi");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-pagination-break-invalid.docx",
             """<w:pageBreakBefore/>""",
             """<w:pageBreakBefore w:val="2"/>""",

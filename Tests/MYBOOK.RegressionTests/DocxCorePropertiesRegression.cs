@@ -11,8 +11,8 @@ internal static partial class Program
     /// Проверяет DOCX OPC core properties: dc:title и dc:creator из корневой
     /// связи _rels/.rels, оба официальных relationship types, URI-encoded
     /// пути, literal percent, root-relative Target, отсутствие метаданных,
-    /// fallback к имени файла, отсутствие поиска part по предполагаемому пути
-    /// и явные ошибки для некорректных отношений и XML структуры.
+    /// fallback к имени файла и сохранность основного текста при повреждённых
+    /// необязательных relationship/core-properties parts.
     /// DOCX ZIP создаются исключительно во временном каталоге.
     /// </summary>
     private static void TestDocxCoreProperties(string directory)
@@ -242,10 +242,10 @@ internal static partial class Program
             "DOCX без dc:creator должен сохранять пустого автора.");
 
         /// <summary>
-        /// Проверяет отклонение конкретной ошибки в root OPC relationship
-        /// или core-properties part без чтения внешних документов.
+        /// Проверяет сохранность основного DOCX содержимого при повреждённом
+        /// необязательном root OPC relationship или core-properties part.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string relationshipsXml,
             string? corePath,
@@ -258,26 +258,21 @@ internal static partial class Program
                 corePath,
                 coreXml);
 
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(
-                    path);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = exception.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                path);
 
             Assert(
-                rejected,
-                $"DOCX {fileName} должен отклоняться с диагностикой {diagnostic}.");
+                string.Equals(
+                    recovered.Title,
+                    Path.GetFileNameWithoutExtension(fileName),
+                    StringComparison.Ordinal) &&
+                FlattenText(recovered).Contains(
+                    "DOCX metadata body",
+                    StringComparison.Ordinal),
+                $"DOCX must preserve its main document when optional core-properties data is invalid: {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-external.docx",
             Relationships(
                 $"""
@@ -289,7 +284,7 @@ internal static partial class Program
             null,
             "Internal");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-absolute-url.docx",
             Relationships(
                 $"""
@@ -300,7 +295,7 @@ internal static partial class Program
             null,
             "Target");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-network-path.docx",
             Relationships(
                 $"""
@@ -311,7 +306,7 @@ internal static partial class Program
             null,
             "Target");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-invalid-percent.docx",
             Relationships(
                 $"""
@@ -322,7 +317,7 @@ internal static partial class Program
             null,
             "percent escape");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-escaped-parent.docx",
             Relationships(
                 $"""
@@ -333,7 +328,7 @@ internal static partial class Program
             null,
             "за пределы пакета");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-query.docx",
             Relationships(
                 $"""
@@ -344,7 +339,7 @@ internal static partial class Program
             null,
             "Target");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-fragment.docx",
             Relationships(
                 $"""
@@ -355,7 +350,7 @@ internal static partial class Program
             null,
             "Target");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-no-target.docx",
             Relationships(
                 $"""
@@ -365,7 +360,7 @@ internal static partial class Program
             null,
             "Target");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-no-part.docx",
             Relationships(
                 $"""
@@ -376,7 +371,7 @@ internal static partial class Program
             null,
             "отсутствующий part");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-duplicate-relations.docx",
             Relationships(
                 $"""
@@ -387,7 +382,7 @@ internal static partial class Program
             properCoreXml,
             "несколько");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-unexpected-root.docx",
             Relationships(
                 $"""
@@ -402,7 +397,7 @@ internal static partial class Program
             """,
             "cp:coreProperties");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-duplicate-title.docx",
             Relationships(
                 $"""
@@ -420,7 +415,7 @@ internal static partial class Program
             """,
             "повторные dc:title");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-duplicate-creator.docx",
             Relationships(
                 $"""
@@ -438,7 +433,7 @@ internal static partial class Program
             """,
             "повторные dc:title или dc:creator");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-core-incorrect-relationships-root.docx",
             """
             <?xml version="1.0" encoding="utf-8"?>
@@ -447,5 +442,54 @@ internal static partial class Program
             null,
             null,
             "корневой Relationships");
+
+        var damagedOptionalPartsPath = CreateDocx(
+            "docx-damaged-optional-parts.docx",
+            relationshipsXml: null,
+            corePath: null,
+            coreXml: null);
+
+        using (var archive = ZipFile.Open(
+                   damagedOptionalPartsPath,
+                   ZipArchiveMode.Update))
+        {
+            WriteZipEntry(
+                archive,
+                "word/_rels/document.xml.rels",
+                "<Relationships><Relationship");
+            WriteZipEntry(
+                archive,
+                "word/styles.xml",
+                "<w:styles xmlns:w=\"http://schemas.openxmlformats.org/wordprocessingml/2006/main\"><w:style");
+            WriteZipEntry(
+                archive,
+                "word/numbering.xml",
+                "<w:numbering");
+            WriteZipEntry(
+                archive,
+                "word/theme/theme1.xml",
+                "<a:theme");
+            WriteZipEntry(
+                archive,
+                "word/footnotes.xml",
+                "<w:footnotes");
+            WriteZipEntry(
+                archive,
+                "word/endnotes.xml",
+                "<w:endnotes");
+        }
+
+        var damagedOptionalParts =
+            SupportedFormatRegistry.ReadDocument(
+                damagedOptionalPartsPath);
+        Assert(
+            string.Equals(
+                damagedOptionalParts.Title,
+                "docx-damaged-optional-parts",
+                StringComparison.Ordinal) &&
+            FlattenText(damagedOptionalParts).Contains(
+                "DOCX metadata body",
+                StringComparison.Ordinal),
+            "Corrupt styles, numbering, theme, relationships and notes must not block the main DOCX body.");
     }
 }

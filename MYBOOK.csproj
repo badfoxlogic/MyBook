@@ -100,4 +100,10 @@
                           Version="3.16.981" />
     </ItemGroup>
 
+    <Target Name="CleanWindowsX64PublishDirectory"
+            BeforeTargets="PrepareForPublish"
+            Condition="'$(RuntimeIdentifier)' == 'win-x64' and '$(PublishDir)' == '$(MSBuildProjectDirectory)\Build\Publish\'">
+        <RemoveDir Directories="$(PublishDir)" />
+    </Target>
+
 </Project>

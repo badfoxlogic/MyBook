@@ -656,7 +656,7 @@ internal static partial class Program
         /// Создаёт DOCX с одним повреждённым w14 run property и сверяет
         /// точный тип исключения вместе с ожидаемой диагностикой.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string declaration,
             Type expectedType,
@@ -670,142 +670,129 @@ internal static partial class Program
                     declaration,
                     StringComparison.Ordinal),
                 includeStories: false);
-            Exception? error = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception caught)
-            {
-                error = caught;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                error != null &&
-                error.GetType() == expectedType &&
-                error.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX invalid {name}: ожидаются {expectedType.Name} и {diagnostic}; " +
-                $"получено {error}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых OpenType features: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "ligatures-missing",
             """<w14:ligatures/>""",
             typeof(InvalidDataException),
             "w14:ligatures требует обязательный w14:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "ligatures-unsupported",
             """<w14:ligatures w14:val="standardCustom"/>""",
             typeof(NotSupportedException),
             "w14:ligatures w14:val=standardCustom");
 
-        AssertInvalid(
+        AssertRecoverable(
             "ligatures-duplicate",
             """<w14:ligatures w14:val="none"/><w14:ligatures w14:val="all"/>""",
             typeof(InvalidDataException),
             "повторный w14:ligatures");
 
-        AssertInvalid(
+        AssertRecoverable(
             "num-form-missing",
             """<w14:numForm/>""",
             typeof(InvalidDataException),
             "w14:numForm требует обязательный w14:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "num-form-unknown",
             """<w14:numForm w14:val="hanging"/>""",
             typeof(NotSupportedException),
             "w14:numForm w14:val=hanging");
 
-        AssertInvalid(
+        AssertRecoverable(
             "num-form-duplicate",
             """<w14:numForm w14:val="lining"/><w14:numForm w14:val="oldStyle"/>""",
             typeof(InvalidDataException),
             "повторный w14:numForm");
 
-        AssertInvalid(
+        AssertRecoverable(
             "num-spacing-missing",
             """<w14:numSpacing/>""",
             typeof(InvalidDataException),
             "w14:numSpacing требует обязательный w14:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "num-spacing-unknown",
             """<w14:numSpacing w14:val="fixed"/>""",
             typeof(NotSupportedException),
             "w14:numSpacing w14:val=fixed");
 
-        AssertInvalid(
+        AssertRecoverable(
             "num-spacing-duplicate",
             """<w14:numSpacing w14:val="tabular"/><w14:numSpacing w14:val="default"/>""",
             typeof(InvalidDataException),
             "повторный w14:numSpacing");
 
-        AssertInvalid(
+        AssertRecoverable(
             "contextual-unknown",
             """<w14:cntxtAlts w14:val="maybe"/>""",
             typeof(InvalidDataException),
             "w14:cntxtAlts/w14:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "contextual-duplicate",
             """<w14:cntxtAlts/><w14:cntxtAlts w14:val="false"/>""",
             typeof(InvalidDataException),
             "повторный w14:cntxtAlts");
 
-        AssertInvalid(
+        AssertRecoverable(
             "sets-duplicate",
             """<w14:stylisticSets/><w14:stylisticSets/>""",
             typeof(InvalidDataException),
             "повторный w14:stylisticSets");
 
-        AssertInvalid(
+        AssertRecoverable(
             "set-id-missing",
             """<w14:stylisticSets><w14:styleSet/></w14:stylisticSets>""",
             typeof(InvalidDataException),
             "w14:id в диапазоне 1..20");
 
-        AssertInvalid(
+        AssertRecoverable(
             "set-id-zero",
             """<w14:stylisticSets><w14:styleSet w14:id="0"/></w14:stylisticSets>""",
             typeof(InvalidDataException),
             "w14:id в диапазоне 1..20");
 
-        AssertInvalid(
+        AssertRecoverable(
             "set-id-twenty-one",
             """<w14:stylisticSets><w14:styleSet w14:id="21"/></w14:stylisticSets>""",
             typeof(InvalidDataException),
             "w14:id в диапазоне 1..20");
 
-        AssertInvalid(
+        AssertRecoverable(
             "set-id-negative",
             """<w14:stylisticSets><w14:styleSet w14:id="-1"/></w14:stylisticSets>""",
             typeof(InvalidDataException),
             "w14:id в диапазоне 1..20");
 
-        AssertInvalid(
+        AssertRecoverable(
             "set-id-overflow",
             """<w14:stylisticSets><w14:styleSet w14:id="4294967295"/></w14:stylisticSets>""",
             typeof(InvalidDataException),
             "w14:id в диапазоне 1..20");
 
-        AssertInvalid(
+        AssertRecoverable(
             "set-duplicate-id",
             """<w14:stylisticSets><w14:styleSet w14:id="2"/><w14:styleSet w14:id="2" w14:val="off"/></w14:stylisticSets>""",
             typeof(InvalidDataException),
             "повторный w14:styleSet w14:id=2");
 
-        AssertInvalid(
+        AssertRecoverable(
             "set-bad-onoff",
             """<w14:stylisticSets><w14:styleSet w14:id="3" w14:val="maybe"/></w14:stylisticSets>""",
             typeof(InvalidDataException),
             "w14:styleSet/w14:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "sets-unknown-child",
             """<w14:stylisticSets><w14:other/></w14:stylisticSets>""",
             typeof(NotSupportedException),

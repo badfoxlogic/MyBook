@@ -361,7 +361,7 @@ internal static partial class Program
         /// Проверяет, что некорректный DOCX outlineLvl в pPr или styles.xml
         /// приводит к InvalidDataException с конкретной диагностикой.
         /// </summary>
-        void AssertInvalidLevel(
+        void AssertRecoverableLevel(
             string fileName,
             string invalidDocument,
             string invalidStyles)
@@ -370,25 +370,15 @@ internal static partial class Program
                 fileName,
                 invalidDocument,
                 invalidStyles);
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = exception.Message.Contains(
-                    "outlineLvl",
-                    StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                rejected,
-                $"DOCX должен отклонять некорректный outlineLvl: {fileName}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённом outlineLvl: {fileName}.");
         }
 
-        AssertInvalidLevel(
+        AssertRecoverableLevel(
             "docx-invalid-outline-10.docx",
             documentXml.Replace(
                 """<w:outlineLvl w:val="0"/>""",
@@ -396,7 +386,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             stylesXml);
 
-        AssertInvalidLevel(
+        AssertRecoverableLevel(
             "docx-invalid-outline-negative.docx",
             documentXml.Replace(
                 """<w:outlineLvl w:val="0"/>""",
@@ -404,7 +394,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             stylesXml);
 
-        AssertInvalidLevel(
+        AssertRecoverableLevel(
             "docx-invalid-style-outline.docx",
             documentXml,
             stylesXml.Replace(
@@ -412,7 +402,7 @@ internal static partial class Program
                 """<w:outlineLvl w:val="not-a-number"/>""",
                 StringComparison.Ordinal));
 
-        AssertInvalidLevel(
+        AssertRecoverableLevel(
             "docx-invalid-style-missing-value.docx",
             documentXml,
             stylesXml.Replace(

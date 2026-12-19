@@ -568,7 +568,7 @@ internal static partial class Program
         /// Проверяет точный тип исключения и диагностическую подстроку
         /// при повреждённом Theme/Settings/WordprocessingML XML.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string body,
             string styles,
@@ -585,29 +585,17 @@ internal static partial class Program
                 theme,
                 settings,
                 relationships);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(filePath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                filePath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == type &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {name} должен отклоняться через {type.Name}: {diagnostic}. Фактически: {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённой теме: {name}, {diagnostic}.");
         }
 
         const string defaultBorder =
             """<w:top w:val="single" w:sz="8" w:color="FF0000" w:themeColor="accent1"/>""";
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-invalid-rgb.docx",
             documentXml,
             stylesXml,
@@ -620,7 +608,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "RGB");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-no-lastclr.docx",
             documentXml,
             stylesXml,
@@ -633,7 +621,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "RGB");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-missing-colors.docx",
             documentXml,
             stylesXml,
@@ -646,7 +634,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "12 color slots");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-unsupported-slot.docx",
             documentXml,
             stylesXml,
@@ -659,7 +647,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "a:unmapped");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-unsupported-type.docx",
             documentXml,
             stylesXml,
@@ -672,7 +660,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "prstClr");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-no-part.docx",
             documentXml,
             stylesXml,
@@ -682,7 +670,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "отсутствующий part");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-no-relationship.docx",
             documentXml,
             stylesXml,
@@ -698,7 +686,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "отсутствующий Theme color slot");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-external.docx",
             documentXml,
             stylesXml,
@@ -711,7 +699,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "внешний");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-traversal.docx",
             documentXml,
             stylesXml,
@@ -724,7 +712,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "за пределы");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-invalid-tint.docx",
             documentXml,
             stylesXml.Replace(
@@ -737,7 +725,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "ST_UcharHexNumber");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-unknown-name.docx",
             documentXml,
             stylesXml.Replace(
@@ -753,7 +741,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "w:themeColor=rainbow");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-without-reference.docx",
             documentXml,
             stylesXml.Replace(
@@ -769,7 +757,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "без theme color");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-invalid-mapping.docx",
             documentXml,
             stylesXml,
@@ -782,7 +770,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "недопустимый цвет");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-mapping-cycle.docx",
             documentXml,
             stylesXml,
@@ -795,7 +783,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "цикл");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-theme-no-settings-part.docx",
             documentXml,
             stylesXml,

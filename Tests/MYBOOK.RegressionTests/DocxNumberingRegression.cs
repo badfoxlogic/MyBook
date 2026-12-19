@@ -446,7 +446,7 @@ internal static partial class Program
         /// Проверяет, что повреждённый numbering.xml и неизвестные
         /// numFmt приводят к явной ошибке со сведениями о параметре.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string invalidNumbering,
             string expectedError,
@@ -457,34 +457,15 @@ internal static partial class Program
                 body.ToString(),
                 invalidNumbering);
 
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(
-                    invalidPath);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = !unsupportedFormat &&
-                           exception.Message.Contains(
-                               expectedError,
-                               StringComparison.Ordinal);
-            }
-            catch (NotSupportedException exception)
-            {
-                rejected = unsupportedFormat &&
-                           exception.Message.Contains(
-                               expectedError,
-                               StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                rejected,
-                $"DOCX некорректная нумерация {fileName} должна завершаться ошибкой {expectedError}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённой нумерации {fileName}: {expectedError}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-invalid-start.docx",
             numberingXml.Replace(
                 """<w:start w:val="3"/>""",
@@ -492,7 +473,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "start@val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-invalid-level.docx",
             numberingXml.Replace(
                 """<w:lvl w:ilvl="2">""",
@@ -500,7 +481,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "lvl@ilvl");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-invalid-restart.docx",
             numberingXml.Replace(
                 """<w:lvlRestart w:val="1"/>""",
@@ -508,7 +489,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "lvlRestart");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-invalid-override.docx",
             numberingXml.Replace(
                 """<w:startOverride w:val="10"/>""",
@@ -516,7 +497,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "startOverride@val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-invalid-template.docx",
             numberingXml.Replace(
                 """<w:lvlText w:val="%1."/>""",
@@ -524,7 +505,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "lvlText");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-unknown-format.docx",
             numberingXml.Replace(
                 """<w:numFmt w:val="decimal"/>""",

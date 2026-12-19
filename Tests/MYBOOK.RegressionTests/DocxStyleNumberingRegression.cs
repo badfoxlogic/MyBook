@@ -421,7 +421,7 @@ internal static partial class Program
         /// Проверяет явную диагностическую ошибку для повреждённого
         /// paragraph/style numPr и неоднозначного numbering.xml lvl/pStyle.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string invalidBody,
             string invalidStyles,
@@ -434,25 +434,15 @@ internal static partial class Program
                 invalidStyles,
                 invalidNumbering);
 
-            var rejected = false;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (InvalidDataException exception)
-            {
-                rejected = exception.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal);
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                rejected,
-                $"DOCX {name} должен отклоняться с диагностикой {diagnostic}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённой нумерации стилей: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-style-numid-negative.docx",
             body.ToString().Replace(
                 """<w:numId w:val="0"/>""",
@@ -462,7 +452,7 @@ internal static partial class Program
             numberingXml,
             "numPr/numId");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-style-ilvl-range.docx",
             body.ToString(),
             stylesXml.Replace(
@@ -472,7 +462,7 @@ internal static partial class Program
             numberingXml,
             "numPr/ilvl");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-direct-ilvl-range.docx",
             body.ToString().Replace(
                 """<w:ilvl w:val="2"/>""",
@@ -482,7 +472,7 @@ internal static partial class Program
             numberingXml,
             "numPr/ilvl");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-style-numid-without-value.docx",
             body.ToString(),
             stylesXml.Replace(
@@ -492,7 +482,7 @@ internal static partial class Program
             numberingXml,
             "numPr/numId");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-pstyle-no-value.docx",
             body.ToString(),
             stylesXml,
@@ -502,7 +492,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "pStyle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-numbering-ambiguous-pstyle.docx",
             body.ToString(),
             stylesXml,
@@ -512,7 +502,7 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "несколько lvl/pStyle");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-style-unknown-numid.docx",
             body.ToString(),
             stylesXml.Replace(

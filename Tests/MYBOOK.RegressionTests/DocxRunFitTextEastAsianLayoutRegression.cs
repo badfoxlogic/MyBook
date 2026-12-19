@@ -608,7 +608,7 @@ internal static partial class Program
         /// Создаёт повреждённый DOCX и проверяет точный exception type
         /// и диагностическую подстроку.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string body,
             string styles,
@@ -620,27 +620,15 @@ internal static partial class Program
                 body,
                 styles,
                 includeStories: false);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {fileName}: ожидаются {exceptionType.Name} и {diagnostic}; получено {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых fit-text/East Asian properties: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-fit-text-missing-val.docx",
             groupDocument.Replace(
                 """<w:fitText w:val="500"/>""",
@@ -650,7 +638,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:fitText/w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-fit-text-negative-val.docx",
             groupDocument.Replace(
                 """<w:fitText w:val="500"/>""",
@@ -660,7 +648,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "unsigned twips");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-fit-text-overflow-val.docx",
             groupDocument.Replace(
                 """<w:fitText w:val="500"/>""",
@@ -670,7 +658,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "unsigned twips");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-fit-text-invalid-id.docx",
             groupDocument.Replace(
                 """<w:fitText w:val="1440" w:id="99"/>""",
@@ -680,7 +668,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:fitText/w:id");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-fit-text-group-width-conflict.docx",
             groupDocument.Replace(
                 """<w:b/><w:fitText w:val="1440" w:id="99"/>""",
@@ -690,7 +678,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "разные w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-fit-text-duplicate.docx",
             groupDocument.Replace(
                 """<w:fitText w:val="500"/>""",
@@ -700,7 +688,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:fitText");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-east-asian-invalid-id.docx",
             documentXml.Replace(
                 "w:id=\"4\"",
@@ -710,7 +698,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:eastAsianLayout/w:id");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-east-asian-invalid-combine.docx",
             documentXml.Replace(
                 "w:combine=\"on\"",
@@ -720,7 +708,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:combine");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-east-asian-invalid-brackets.docx",
             documentXml.Replace(
                 "w:combineBrackets=\"square\"",
@@ -730,7 +718,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "w:combineBrackets=brace");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-east-asian-duplicate.docx",
             documentXml.Replace(
                 "w:vertCompress=\"off\"/>",

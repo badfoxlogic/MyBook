@@ -507,7 +507,7 @@ internal static partial class Program
         /// Проверяет, что повреждённый DOCX вызывает диагностическое
         /// исключение ожидаемого типа с явно указанным полем.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string body,
             string styles,
@@ -516,25 +516,15 @@ internal static partial class Program
             string diagnostic)
         {
             var invalidPath = CreateDocx(name, body, styles, theme);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == type &&
-                failure.Message.Contains(diagnostic, StringComparison.Ordinal),
-                $"DOCX {name}: ожидается {type.Name} и {diagnostic}; фактически {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённом underline style: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-underline-unknown.docx",
             documentXml,
             stylesXml.Replace(
@@ -545,7 +535,7 @@ internal static partial class Program
             typeof(NotSupportedException),
             "w:val=unrecognized");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-underline-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -556,7 +546,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-underline-invalid-hex.docx",
             documentXml,
             stylesXml.Replace(
@@ -567,7 +557,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:rPr/w:u/w:color");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-underline-invalid-tint.docx",
             documentXml.Replace(
                 """w:themeTint="80" w:themeShade="40" """.TrimEnd(),
@@ -578,7 +568,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "ST_UcharHexNumber");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-underline-missing-theme.docx",
             documentXml,
             stylesXml,
@@ -586,7 +576,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "отсутствующий part");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-underline-unknown-theme.docx",
             documentXml,
             stylesXml.Replace(

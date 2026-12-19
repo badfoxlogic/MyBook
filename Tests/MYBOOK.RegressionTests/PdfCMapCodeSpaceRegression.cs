@@ -25,6 +25,12 @@ internal static partial class Program
             [0x81, 0x40],
             [0x9F, 0xFC]);
         codeSpace.AddRange(
+            [0x10, 0xF0],
+            [0x11, 0x10]);
+        codeSpace.AddRange(
+            [0x81, 0x50],
+            [0x9F, 0x40]);
+        codeSpace.AddRange(
             [0xA1, 0x00, 0x20],
             [0xA1, 0x00, 0x7F]);
         codeSpace.AddRange(
@@ -46,7 +52,23 @@ internal static partial class Program
                 0,
                 out var twoByteLength) &&
             twoByteLength == 2,
-            "PDF codespacerange должен сверять каждую байтовую границу двухбайтового кода.");
+            "PDF codespacerange должен сравнивать двухбайтовый source code как unsigned big-endian value.");
+
+        Assert(
+            codeSpace.TryReadLength(
+                [0x11, 0x00],
+                0,
+                out var crossByteLength) &&
+            crossByteLength == 2 &&
+            !codeSpace.TryReadLength(
+                [0x10, 0xEF],
+                0,
+                out _) &&
+            !codeSpace.TryReadLength(
+                [0x11, 0x11],
+                0,
+                out _),
+            "PDF codespacerange должен поддерживать диапазоны, пересекающие границу старшего байта.");
 
         Assert(
             codeSpace.TryReadLength(
@@ -113,8 +135,8 @@ internal static partial class Program
             RejectsRange(
                 [0x00, 0x00, 0x00, 0x00, 0x00],
                 [0xFF, 0xFF, 0xFF, 0xFF, 0xFF]) &&
-            RejectsRange([0x81, 0x50], [0x9F, 0x40]),
-            "PDF codespacerange должен проверять длину 1..4 и границы каждого байта.");
+            RejectsRange([0x9F, 0x40], [0x81, 0x50]),
+            "PDF codespacerange должен проверять длину 1..4 и порядок полного big-endian кода.");
 
         const string toUnicode =
             "/CIDInit /ProcSet findresource begin begincmap\n" +
@@ -258,6 +280,32 @@ internal static partial class Program
                 StringComparison.Ordinal),
             "PDF ToUnicode без явного codespacerange должен читать имеющиеся mappings.");
 
+        const string simpleFontToUnicode =
+            "/CIDInit /ProcSet findresource begin begincmap\n" +
+            "1 begincodespacerange <0000><FFFF> endcodespacerange\n" +
+            "4 beginbfchar " +
+            "<30><0030> <31><0031> <32><0032> <36><0036> " +
+            "endbfchar endcmap";
+
+        var simpleFontDecoder =
+            PdfFontDecoder.FromToUnicode(
+                Encoding.ASCII.GetBytes(
+                    simpleFontToUnicode));
+        var simpleFont = new PdfFontResource(
+            simpleFontDecoder,
+            new Dictionary<int, double>(),
+            1000,
+            codeUnitLength: 1,
+            applyWordSpacing: true);
+
+        Assert(
+            string.Equals(
+                simpleFont.Decode(
+                    Encoding.ASCII.GetBytes("2016")),
+                "2016",
+                StringComparison.Ordinal),
+            "Simple PDF fonts must decode one-byte ToUnicode mappings independently of a two-byte codespacerange.");
+
         var noCodeSpaceCid =
             PdfCidMap.FromCMap(
                 Encoding.ASCII.GetBytes(
@@ -291,8 +339,10 @@ internal static partial class Program
             "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 200 200] >>",
             "<< /Type /Page /Parent 2 0 R /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>",
             $"<< /Length {Encoding.ASCII.GetByteCount(pdfContent)} >>\nstream\n{pdfContent}endstream",
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>",
-            $"<< /Length {Encoding.ASCII.GetByteCount(toUnicode)} >>\nstream\n{toUnicode}endstream"
+            "<< /Type /Font /Subtype /Type0 /BaseFont /TestFont /Encoding 7 0 R /DescendantFonts [8 0 R] /ToUnicode 6 0 R >>",
+            $"<< /Length {Encoding.ASCII.GetByteCount(toUnicode)} >>\nstream\n{toUnicode}endstream",
+            $"<< /Length {Encoding.ASCII.GetByteCount(encodingCMap)} >>\nstream\n{encodingCMap}endstream",
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /TestFont /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /DW 1000 >>"
         };
 
         using (var memory = new MemoryStream())

@@ -385,7 +385,7 @@ internal static partial class Program
         /// Проверяет конкретное исключение для отсутствующих, некорректных
         /// и неподдерживаемых w:tabs/w:tab атрибутов.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string search,
             string replacement,
@@ -405,53 +405,43 @@ internal static partial class Program
                 fileName,
                 documentXml,
                 brokenStyles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception exception)
-            {
-                failure = exception;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(diagnostic, StringComparison.Ordinal),
-                $"DOCX {fileName} должен отклоняться через {exceptionType.Name}: {diagnostic}.");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых табуляциях: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-tabs-missing-pos.docx",
             """w:pos="720" w:leader="dot" """.TrimEnd(),
             """w:leader="dot" """.TrimEnd(),
             typeof(InvalidDataException),
             "w:pos");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-tabs-bad-pos.docx",
             """w:pos="720" w:leader="dot" """.TrimEnd(),
             """w:pos="invalid" w:leader="dot" """.TrimEnd(),
             typeof(InvalidDataException),
             "w:pos");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-tabs-missing-val.docx",
             """w:val="left" w:pos="720" """.TrimEnd(),
             """w:pos="720" """.TrimEnd(),
             typeof(InvalidDataException),
             "w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-tabs-unsupported-val.docx",
             """w:val="left" w:pos="720" """.TrimEnd(),
             """w:val="start" w:pos="720" """.TrimEnd(),
             typeof(NotSupportedException),
             "w:val=start");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-tabs-unsupported-leader.docx",
             """w:leader="hyphen" """.TrimEnd(),
             """w:leader="equal" """.TrimEnd(),

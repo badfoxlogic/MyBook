@@ -324,4 +324,142 @@ internal static partial class Program
             withoutBodyTitle.Outlines[1].TargetAnchorId!,
             "FB2 sibling title без ID должен получить следующий anchor.");
     }
+
+    /// <summary>
+    /// Проверяет восстановление FB2 с перепутанной вложенностью тегов,
+    /// незакодированными ampersands, HTML entities, недопустимыми символами
+    /// и повреждённым отдельным binary-ресурсом.
+    /// </summary>
+    private static void TestFb2MalformedXmlRecovery(
+        string directory)
+    {
+        var path = Path.Combine(
+            directory,
+            "fb2-malformed-recovery.fb2");
+
+        var malformedXml = """
+            <?xml version="1.0" encoding="utf-8"?>
+            <FictionBook xmlns="http://www.gribuser.ru/xml/fictionbook/2.0"
+                         xmlns:xlink="http://www.w3.org/1999/xlink">
+              <description>
+                <title-info>
+                  <book-title>Вторая & книга Ездры</book-title>
+                </title-info>
+              </description>
+              <body>
+                <section>
+                  <title><p>Первая глава</title>
+                  <p>Текст &nbsp; с незакодированным & символом.</p>
+                  <p>Повреждённый управляющий символ: INVALID_XML_CHARACTER; продолжение текста.</p>
+                  <p>Текст после незакрытого контейнера.
+                </section>
+              </body>
+              <binary id="broken-cover" content-type="image/png">@@not-base64@@</binary>
+            </FictionBook>
+            """;
+        malformedXml = malformedXml.Replace(
+            "INVALID_XML_CHARACTER",
+            ((char)1).ToString(),
+            StringComparison.Ordinal);
+
+        File.WriteAllText(
+            path,
+            malformedXml,
+            new UTF8Encoding(false));
+
+        var model = SupportedFormatRegistry.ReadDocument(
+            path);
+
+        Assert(
+            model.Title.Contains(
+                "Вторая",
+                StringComparison.Ordinal) &&
+            model.Title.Contains(
+                "& книга",
+                StringComparison.Ordinal),
+            "FB2 recovery must preserve metadata text and encode bare ampersands as text.");
+
+        var paragraphs = model.Blocks
+            .OfType<DocumentParagraph>()
+            .Select(paragraph => string.Concat(
+                paragraph.Inlines.Select(inline => inline.Text)))
+            .ToArray();
+
+        Assert(
+            paragraphs.Any(text => text.Contains(
+                "Первая глава",
+                StringComparison.Ordinal)) &&
+            paragraphs.Any(text => text.Contains(
+                "незакодированным & символом",
+                StringComparison.Ordinal)) &&
+            paragraphs.Any(text => text.Contains(
+                "продолжение текста",
+                StringComparison.Ordinal)) &&
+            paragraphs.Any(text => text.Contains(
+                "Текст после незакрытого контейнера",
+                StringComparison.Ordinal)),
+            "FB2 recovery must retain paragraphs following mismatched tags, bare ampersands and invalid XML characters.");
+
+        var textFallbackPath = Path.Combine(
+            directory,
+            "fb2-text-fallback.fb2");
+        File.WriteAllText(
+            textFallbackPath,
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <FictionBook>
+              <body>
+                <section>
+                  <p>Текст до повреждённого элемента.</p>
+                  <foo:broken>Текст из элемента с неизвестным namespace.</foo:broken>
+                  <p>Текст после повреждённого элемента.</p>
+                </section>
+              </body>
+              <binary id="large-binary" content-type="image/png">NOT_BASE64_DATA</binary>
+            </FictionBook>
+            """,
+            new UTF8Encoding(false));
+
+        var textFallback =
+            SupportedFormatRegistry.ReadDocument(
+                textFallbackPath);
+        var fallbackText = FlattenText(textFallback);
+        Assert(
+            fallbackText.Contains(
+                "Текст до повреждённого элемента",
+                StringComparison.Ordinal) &&
+            fallbackText.Contains(
+                "Текст из элемента с неизвестным namespace",
+                StringComparison.Ordinal) &&
+            fallbackText.Contains(
+                "Текст после повреждённого элемента",
+                StringComparison.Ordinal),
+            "FB2 must expose recoverable body text even when namespace errors prevent structured XML parsing.");
+
+        var wrongRootPath = Path.Combine(
+            directory,
+            "fb2-wrong-root.fb2");
+        File.WriteAllText(
+            wrongRootPath,
+            """
+            <?xml version="1.0" encoding="utf-8"?>
+            <Document>
+              <body>
+                <section>
+                  <p>Текст при неизвестном корневом элементе сохраняется.</p>
+                </section>
+              </body>
+            </Document>
+            """,
+            new UTF8Encoding(false));
+
+        var wrongRootDocument =
+            SupportedFormatRegistry.ReadDocument(
+                wrongRootPath);
+        Assert(
+            FlattenText(wrongRootDocument).Contains(
+                "Текст при неизвестном корневом элементе сохраняется",
+                StringComparison.Ordinal),
+            "A well-formed XML document with a non-FictionBook root must still expose its readable body text.");
+    }
 }

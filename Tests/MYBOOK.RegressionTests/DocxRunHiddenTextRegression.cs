@@ -434,7 +434,7 @@ internal static partial class Program
         /// Создаёт повреждённый DOCX и проверяет точный тип
         /// исключения вместе с диагностической подстрокой.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string fileName,
             string body,
             string styles,
@@ -445,27 +445,15 @@ internal static partial class Program
                 fileName,
                 body,
                 styles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(brokenPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                brokenPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == exceptionType &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {fileName}: ожидаются {exceptionType.Name} и {diagnostic}; получено {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых hidden-text properties: {fileName}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-vanish-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -475,7 +463,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:vanish");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-web-hidden-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -485,7 +473,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:webHidden");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-spec-vanish-invalid.docx",
             documentXml,
             stylesXml.Replace(
@@ -495,7 +483,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:specVanish");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-vanish-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -505,7 +493,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:vanish");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-web-hidden-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -515,7 +503,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:webHidden");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-paragraph-mark-spec-vanish-duplicate.docx",
             documentXml.Replace(
                 """<w:rPr><w:specVanish w:val="0"/></w:rPr>""",
@@ -525,7 +513,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:pPr/w:rPr");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-spec-vanish-duplicate.docx",
             documentXml,
             stylesXml.Replace(

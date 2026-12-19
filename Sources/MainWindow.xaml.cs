@@ -2,17 +2,22 @@ using System;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using Rectangle = System.Windows.Shapes.Rectangle;
+using System.Windows.Interop;
+using System.Windows.Shell;
+using System.Windows.Threading;
 using FlagCatalog = Flags.Flags;
 using Microsoft.Win32;
 using Microsoft.Web.WebView2.Core;
 using Book.Documents;
+using Book.Diagnostics;
 using Book.Formats;
 using Book.Formats.Pdf;
 using Book.Rendering;
@@ -37,32 +42,116 @@ public partial class MainWindow : Window
     private const double MaximumZoomFactor = 2.0;
     private const double ZoomStep = 0.1;
     private const int MaximumRecentDocuments = 10;
+    private const int InitialFixedPageRenderCount = 1;
+    private const int FixedPageRenderBatchSize = 3;
+    private const int WmGetMinMaxInfo = 0x0024;
+    private const uint MonitorDefaultToNearest = 0x00000002;
+
+    /// <summary>
+    /// Представляет точку в координатах Win32.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativePoint
+    {
+        public int X;
+        public int Y;
+    }
+
+    /// <summary>
+    /// Представляет прямоугольную область в координатах Win32.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRectangle
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    /// <summary>
+    /// Содержит ограничения размера и положения окна для WM_GETMINMAXINFO.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeMinMaxInfo
+    {
+        public NativePoint Reserved;
+        public NativePoint MaxSize;
+        public NativePoint MaxPosition;
+        public NativePoint MinTrackSize;
+        public NativePoint MaxTrackSize;
+    }
+
+    /// <summary>
+    /// Содержит границы монитора и его рабочей области.
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Auto)]
+    private struct NativeMonitorInfo
+    {
+        public int Size;
+        public NativeRectangle Monitor;
+        public NativeRectangle Work;
+        public uint Flags;
+    }
+
+    /// <summary>
+    /// Возвращает монитор, содержащий окно, или ближайший к нему монитор.
+    /// </summary>
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(
+        IntPtr windowHandle,
+        uint flags);
+
+    /// <summary>
+    /// Заполняет границы монитора и его рабочей области.
+    /// </summary>
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetMonitorInfo(
+        IntPtr monitorHandle,
+        ref NativeMonitorInfo monitorInfo);
+
+    private readonly SemaphoreSlim documentOpenSemaphore_ = new(1, 1);
+    private readonly HashSet<string> droppedDocumentsInProgress_ = new(StringComparer.OrdinalIgnoreCase);
+    private CancellationTokenSource? documentOpenCancellation_;
+    private CancellationTokenSource? fixedPageRenderingCancellation_;
+    private Task? fixedPageRenderingTask_;
+    private IReadOnlyList<DocumentBlock>? pendingFixedPageBlocks_;
+    private string? pendingFixedPageSessionToken_;
+    private Stopwatch? documentNavigationStopwatch_;
 
     private bool readerInitialized_;
     private bool generatedDocumentOpen_;
     private string? localHtmlVirtualHost_;
     private bool navigationPanelOpen_;
     private bool synchronizingPageSelection_;
+    private bool windowCloseStarted_;
     private bool fullScreen_;
     private bool navigationPanelOpenBeforeFullScreen_;
     private WindowState windowStateBeforeFullScreen_ = WindowState.Normal;
     private NavigationMode navigationMode_ = NavigationMode.Contents;
     private double zoomFactor_ = 1.0;
+    private double? requestedZoomFactor_;
 
     /// <summary>
-    /// Инициализирует окно, загружает общую иконку приложения,
-    /// настраивает панель инструментов и запоминает документ из командной строки.
+    /// Инициализирует окно, очищает кеш изображений завершившихся процессов,
+    /// загружает общую иконку и настраивает панель инструментов.
     /// </summary>
-    internal MainWindow(
+internal MainWindow(
         AppSettingsStore settingsStore,
         AppSettings settings,
         string? documentPath)
     {
         InitializeComponent();
+        Reader.RefreshVisiblePagesRequested += Reader_OnRefreshVisiblePagesRequested;
+        Reader.NavigationStarting += Reader_OnNavigationStarting;
+        InitializeFixedPageImageCache();
 
         settingsStore_ = settingsStore;
         settings_ = settings;
         startupDocumentPath_ = documentPath;
+        readingPositionSaveTimer_.Tick +=
+            ReadingPositionSaveTimer_OnTick;
 
         Icon = AppIconService.Load();
         TitleBar.IconSource = Icon;
@@ -83,42 +172,223 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Инициализирует WebView2 после загрузки окна
+    /// Подключает обработчик ограничений максимизации окна к рабочей области монитора.
+    /// </summary>
+    protected override void OnSourceInitialized(
+        EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+
+        if (PresentationSource.FromVisual(this) is HwndSource source)
+        {
+            source.AddHook(WindowMessageHook);
+        }
+
+        StateChanged += MainWindow_OnStateChanged;
+        UpdateWindowChromeResizeBorder();
+    }
+
+    /// <summary>
+    /// Обновляет границы изменения размера при переключении состояния окна.
+    /// </summary>
+    private void MainWindow_OnStateChanged(
+        object? sender,
+        EventArgs e)
+    {
+        UpdateWindowChromeResizeBorder();
+    }
+
+    /// <summary>
+    /// Сохраняет боковые и нижнюю границы изменения размера в обычном окне
+    /// и освобождает всю верхнюю полосу шапки от non-client hit-test при максимизации.
+    /// </summary>
+    private void UpdateWindowChromeResizeBorder()
+    {
+        var windowChrome = WindowChrome.GetWindowChrome(this)
+            ?? throw new InvalidOperationException(
+                "MYBOOK window chrome is unavailable.");
+
+        if (windowChrome.IsFrozen)
+        {
+            windowChrome = (WindowChrome)windowChrome.Clone();
+            WindowChrome.SetWindowChrome(
+                this,
+                windowChrome);
+        }
+
+        windowChrome.ResizeBorderThickness =
+            WindowState == WindowState.Maximized
+                ? new Thickness(0, 0, 0, 6)
+                : new Thickness(6, 0, 6, 6);
+    }
+
+    /// <summary>
+    /// Ограничивает максимальный размер окна рабочей областью монитора,
+    /// сохраняя место системной панели задач и доступность нижней панели чтения.
+    /// В режиме чтения F11 используется стандартная обработка WindowChrome.
+    /// </summary>
+    private IntPtr WindowMessageHook(
+        IntPtr windowHandle,
+        int message,
+        IntPtr wParam,
+        IntPtr lParam,
+        ref bool handled)
+    {
+        if (message != WmGetMinMaxInfo ||
+            fullScreen_ ||
+            lParam == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+
+        var monitorHandle = MonitorFromWindow(
+            windowHandle,
+            MonitorDefaultToNearest);
+        if (monitorHandle == IntPtr.Zero)
+        {
+            return IntPtr.Zero;
+        }
+
+        var monitorInfo = new NativeMonitorInfo
+        {
+            Size = Marshal.SizeOf<NativeMonitorInfo>()
+        };
+
+        if (!GetMonitorInfo(
+                monitorHandle,
+                ref monitorInfo))
+        {
+            return IntPtr.Zero;
+        }
+
+        var minMaxInfo = Marshal.PtrToStructure<NativeMinMaxInfo>(
+            lParam);
+
+        minMaxInfo.MaxPosition.X =
+            monitorInfo.Work.Left - monitorInfo.Monitor.Left;
+        minMaxInfo.MaxPosition.Y =
+            monitorInfo.Work.Top - monitorInfo.Monitor.Top;
+        minMaxInfo.MaxSize.X =
+            monitorInfo.Work.Right - monitorInfo.Work.Left;
+        minMaxInfo.MaxSize.Y =
+            monitorInfo.Work.Bottom - monitorInfo.Work.Top;
+
+        Marshal.StructureToPtr(
+            minMaxInfo,
+            lParam,
+            false);
+
+        handled = true;
+        return IntPtr.Zero;
+    }
+
+    /// <summary>
+    /// Инициализирует WebView2 после загрузки окна, показывает индикатор подготовки
     /// и открывает документ из аргумента командной строки, если он был передан.
     /// </summary>
     private async void MainWindow_OnLoaded(object sender, RoutedEventArgs e)
     {
+        if (windowCloseStarted_)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(startupDocumentPath_))
+        {
+            SetDocumentLoading(true);
+        }
+
         try
         {
-            await EnsureReaderAsync();
-
             if (!string.IsNullOrWhiteSpace(startupDocumentPath_))
             {
+                using (ParserTrace.BeginDocument(
+                           startupDocumentPath_,
+                           "startup"))
+                {
+                    var startupStopwatch = Stopwatch.StartNew();
+                    ParserTrace.Write(
+                        "startup",
+                        "webview-initialization-started");
+                    await EnsureReaderAsync();
+                    ParserTrace.Write(
+                        "startup",
+                        $"webview-initialization-completed elapsed-ms={startupStopwatch.ElapsedMilliseconds}");
+                }
+
                 await OpenDocumentAsync(startupDocumentPath_);
+            }
+            else
+            {
+                await EnsureReaderAsync();
             }
         }
         catch (Exception error)
         {
+            SetDocumentLoading(false);
             ShowOpenError(error);
         }
     }
 
     /// <summary>
-    /// Отписывает окно от событий локализации, навигации и scroll-сообщений,
-    /// освобождая WebView2 после завершённого OnClosing position flush.
+    /// Показывает или скрывает центральный индикатор подготовки документа.
     /// </summary>
-    protected override void OnClosed(EventArgs e)
+    private void SetDocumentLoading(bool isLoading)
     {
+        if (windowCloseStarted_)
+        {
+            return;
+        }
+
+        DocumentLoadingOverlay.Visibility = isLoading
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+
+        if (isLoading)
+        {
+            EmptyStateTextBlock.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        if (readingDocumentPath_ == null)
+        {
+            Reader.Visibility = Visibility.Collapsed;
+            EmptyStateTextBlock.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            EmptyStateTextBlock.Visibility = Visibility.Collapsed;
+        }
+    }
+
+    /// <summary>
+    /// Останавливает сохранение позиции и анимацию масштаба, снимает обработчики
+    /// WebView2, удаляет кеш растров текущего процесса и освобождает WebView2.
+    /// </summary>
+protected override void OnClosed(EventArgs e)
+    {
+        windowCloseStarted_ = true;
+        documentOpenCancellation_?.Cancel();
+        readingPositionSaveTimer_.Stop();
+        readingPositionSaveTimer_.Tick -=
+            ReadingPositionSaveTimer_OnTick;
+        readingPositionReady_ = false;
         LocalizationService.LanguageChanged -= LocalizationService_LanguageChanged;
+        StopZoomAnimation();
+
+        var core = Reader.CoreWebView2;
+        if (readerInitialized_ && core != null)
+        {
+            UnregisterReadingPositionEvents(
+                core);
+        }
+
+        DisposeFixedPageImageCache(core);
+
+        Reader.UnregisterAcceleratorKeyHandler();
 
         if (readerInitialized_)
         {
-            if (Reader.CoreWebView2 is { } core)
-            {
-                UnregisterReadingPositionEvents(
-                    core);
-            }
-
             Reader.ZoomFactorChanged -= Reader_OnZoomFactorChanged;
             Reader.Dispose();
         }
@@ -145,6 +415,12 @@ public partial class MainWindow : Window
         RecentDocumentsButton.ToolTip = LocalizationService.Text("recent_documents");
         NavigationButtonText.Text = LocalizationService.Text("navigation");
         NavigationButton.ToolTip = LocalizationService.Text("tooltip_navigation");
+        PageReadingModeButtonText.Text = LocalizationService.Text("reading_mode_page");
+        BookReadingModeButtonText.Text = LocalizationService.Text("reading_mode_book");
+        ScrollReadingModeButtonText.Text = LocalizationService.Text("reading_mode_scroll");
+        PageReadingModeButton.ToolTip = LocalizationService.Text("tooltip_reading_mode_page");
+        BookReadingModeButton.ToolTip = LocalizationService.Text("tooltip_reading_mode_book");
+        ScrollReadingModeButton.ToolTip = LocalizationService.Text("tooltip_reading_mode_scroll");
         ContentsModeButtonText.Text = LocalizationService.Text("contents");
         PagesModeButtonText.Text = LocalizationService.Text("pages");
         PageJumpLabelText.Text = LocalizationService.Text("page");
@@ -153,6 +429,7 @@ public partial class MainWindow : Window
         ZoomOutButton.ToolTip = LocalizationService.Text("tooltip_zoom_out");
         ZoomResetButton.ToolTip = LocalizationService.Text("tooltip_zoom_reset");
         ZoomInButton.ToolTip = LocalizationService.Text("tooltip_zoom_in");
+        InitializePageViewControls();
         SettingsButton.ToolTip = LocalizationService.Text("settings");
         LanguageToolButton.ToolTip = LocalizationService.Text("tooltip_language");
         ThemeToolButton.ToolTip = LocalizationService.Text("tooltip_theme");
@@ -184,12 +461,18 @@ public partial class MainWindow : Window
     /// </summary>
     private async Task EnsureReaderAsync()
     {
-        if (readerInitialized_)
+        if (windowCloseStarted_ ||
+            readerInitialized_)
         {
             return;
         }
 
         await Reader.EnsureCoreWebView2Async();
+
+        if (windowCloseStarted_)
+        {
+            return;
+        }
 
         var core = Reader.CoreWebView2
                    ?? throw new InvalidOperationException("WebView2 не удалось инициализировать.");
@@ -198,10 +481,16 @@ public partial class MainWindow : Window
         core.Settings.AreDevToolsEnabled = false;
         core.Settings.AreBrowserAcceleratorKeysEnabled = true;
         core.Settings.IsStatusBarEnabled = false;
-        core.Settings.IsZoomControlEnabled = true;
+        core.Settings.IsZoomControlEnabled = false;
 
         RegisterReadingPositionEvents(
             core);
+        core.Find.MatchCountChanged += (_, _) =>
+        {
+            ParserTrace.Write(
+                "find",
+                $"match-count={core.Find.MatchCount} active-match-index={core.Find.ActiveMatchIndex}");
+        };
         Reader.ZoomFactorChanged += Reader_OnZoomFactorChanged;
         Reader.ZoomFactor = zoomFactor_;
         readerInitialized_ = true;
@@ -242,6 +531,9 @@ public partial class MainWindow : Window
             ?? throw new InvalidOperationException(
                 "WebView2 не удалось инициализировать.");
 
+        activeDocument_ = null;
+        ClearFixedPageImageMapping(
+            core);
         ClearLocalHtmlMapping();
 
         var mapping =
@@ -277,16 +569,50 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Открывает документ, предварительно сохраняя позицию прежней книги.
-    /// FB2, EPUB, TXT, Markdown, RTF, DOC, DOCX, PDF и DjVu преобразуются
-    /// в нейтральную модель, а HTML/HTM открываются напрямую. Каждый новый
-    /// WebView2 navigation получает собственный GUID для scroll restore.
+    /// Открывает документ, сохраняя позицию предыдущей книги и показывая
+    /// индикатор подготовки до завершения навигации WebView2. Чтение исходного
+    /// файла и построение HTML выполняются вне UI-потока; новый запрос отменяет
+    /// предыдущий, а активный документ получает отдельный идентификатор сеанса.
+    /// Стадии открытия записываются в parser trace, если он включён.
     /// </summary>
     private async Task OpenDocumentAsync(string path)
     {
+        if (windowCloseStarted_)
+        {
+            return;
+        }
+
+        var openStopwatch = Stopwatch.StartNew();
+        SetDocumentLoading(true);
+
+        fixedPageRenderingCancellation_?.Cancel();
+
+        if (fixedPageRenderingTask_ is { } previousPageRendering)
+        {
+            await previousPageRendering;
+        }
+
+        fixedPageRenderingCancellation_ = null;
+        fixedPageRenderingTask_ = null;
+        pendingFixedPageBlocks_ = null;
+        pendingFixedPageSessionToken_ = null;
+
+        var cancellation = new CancellationTokenSource();
+        var previousCancellation = documentOpenCancellation_;
+        documentOpenCancellation_ = cancellation;
+        previousCancellation?.Cancel();
+
+        var cancellationToken = cancellation.Token;
+        var semaphoreEntered = false;
+
         try
         {
+            await documentOpenSemaphore_.WaitAsync(
+                cancellationToken);
+            semaphoreEntered = true;
+
             await EnsureReaderAsync();
+            cancellationToken.ThrowIfCancellationRequested();
 
             var fullPath = Path.GetFullPath(path);
             DocumentInputGuard.ValidateFile(
@@ -294,43 +620,107 @@ public partial class MainWindow : Window
 
             var format = SupportedFormatRegistry.GetByPath(
                 fullPath);
+            using var traceSession = ParserTrace.BeginDocument(
+                fullPath,
+                format.Extension);
+            ParserTrace.Write(
+                "open",
+                $"reader-ready elapsed-ms={openStopwatch.ElapsedMilliseconds}");
 
             if (format.OpenDirectlyInWebView)
             {
                 await PersistCurrentReadingPositionAsync();
+                cancellationToken.ThrowIfCancellationRequested();
 
+                activeDocument_ = null;
                 OpenLocalHtmlDocument(
                     fullPath);
                 generatedDocumentOpen_ = false;
                 UpdateNavigationPanel(null);
-                Title = Path.GetFileNameWithoutExtension(fullPath) + " — MYBOOK";
             }
             else
             {
+                var phaseStopwatch = Stopwatch.StartNew();
                 var document =
-                    ReadDocumentWithPasswordPrompt(
-                        fullPath);
+                    await ReadDocumentWithPasswordPromptAsync(
+                        fullPath,
+                        cancellationToken);
+                ParserTrace.Write(
+                    "open",
+                    $"document-read elapsed-ms={phaseStopwatch.ElapsedMilliseconds} blocks={document?.Blocks.Count ?? 0}");
 
                 if (document == null)
                 {
+                    SetDocumentLoading(false);
                     return;
                 }
 
-                UpdateNavigationPanel(document);
+                cancellationToken.ThrowIfCancellationRequested();
 
-                var html = DocumentHtmlRenderer.Render(
+                phaseStopwatch.Restart();
+                UpdateNavigationPanel(
                     document,
-                    ThemeService.CreateDocumentRenderTheme(settings_.Theme),
-                    settings_.ReadingTypography);
+                    fullPath);
+                ParserTrace.Write(
+                    "open",
+                    $"navigation-panel elapsed-ms={phaseStopwatch.ElapsedMilliseconds}");
 
+                var renderTheme =
+                    ThemeService.CreateDocumentRenderTheme(
+                        settings_.Theme);
+                var readingTypography =
+                    settings_.ReadingTypography;
+                var initialFixedPageBlocks =
+                    document.Blocks.Count > InitialFixedPageRenderCount &&
+                    document.Blocks.All(
+                        block => block is DocumentFixedPage)
+                        ? document.Blocks
+                            .Take(InitialFixedPageRenderCount)
+                            .ToArray()
+                        : null;
+                var remainingFixedPageBlocks =
+                    initialFixedPageBlocks == null
+                        ? null
+                        : document.Blocks
+                            .Skip(InitialFixedPageRenderCount)
+                            .ToArray();
+
+                phaseStopwatch.Restart();
+                var html = await Task.Run(
+                    () => initialFixedPageBlocks == null
+                        ? DocumentHtmlRenderer.Render(
+                            document,
+                            renderTheme,
+                            readingTypography)
+                        : string.Concat(
+                            DocumentHtmlRenderer.RenderDocumentStart(
+                                document,
+                                renderTheme,
+                                readingTypography),
+                            DocumentHtmlRenderer.RenderBlocks(
+                                initialFixedPageBlocks)),
+                    cancellationToken);
+                ParserTrace.Write(
+                    "open",
+                    $"html-render elapsed-ms={phaseStopwatch.ElapsedMilliseconds} chars={html.Length} initial-pages={initialFixedPageBlocks?.Length ?? document.Blocks.Count} pending-pages={remainingFixedPageBlocks?.Length ?? 0}");
+
+                cancellationToken.ThrowIfCancellationRequested();
                 await PersistCurrentReadingPositionAsync();
+                cancellationToken.ThrowIfCancellationRequested();
                 ClearLocalHtmlMapping();
 
                 var htmlPath = GetReaderHtmlPath();
-                File.WriteAllText(
+                phaseStopwatch.Restart();
+                await File.WriteAllTextAsync(
                     htmlPath,
                     html,
-                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                    new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                    cancellationToken);
+                ParserTrace.Write(
+                    "open",
+                    $"html-write elapsed-ms={phaseStopwatch.ElapsedMilliseconds} bytes={new FileInfo(htmlPath).Length}");
+
+                cancellationToken.ThrowIfCancellationRequested();
 
                 var documentUri =
                     new Uri(
@@ -341,14 +731,51 @@ public partial class MainWindow : Window
                     ?? throw new InvalidOperationException(
                         "WebView2 не удалось инициализировать.");
 
+                var sessionToken = Guid.NewGuid().ToString("N");
+
+                if (remainingFixedPageBlocks is { Length: > 0 })
+                {
+                    fixedPageRenderingCancellation_ =
+                        new CancellationTokenSource();
+                    pendingFixedPageBlocks_ =
+                        remainingFixedPageBlocks;
+                    pendingFixedPageSessionToken_ =
+                        sessionToken;
+                }
+                else
+                {
+                    pendingFixedPageBlocks_ = null;
+                    pendingFixedPageSessionToken_ = null;
+                }
+
+                if (HasDeferredFixedPageImages(document))
+                {
+                    PrepareFixedPageImageMapping(
+                        core,
+                        fullPath);
+                }
+                else
+                {
+                    ClearFixedPageImageMapping(
+                        core);
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
                 ActivateReadingDocument(
                     fullPath,
-                    documentUri);
+                    documentUri,
+                    sessionToken);
+                activeDocument_ = document;
                 generatedDocumentOpen_ = true;
+                documentNavigationStopwatch_ = Stopwatch.StartNew();
                 core.Navigate(
                     documentUri.AbsoluteUri);
-                Title = document.Title + " — MYBOOK";
+                ParserTrace.Write(
+                    "open",
+                    $"navigation-started total-elapsed-ms={openStopwatch.ElapsedMilliseconds}");
             }
+
+            UpdateOpenedFileHeader(fullPath);
 
             var directory = Path.GetDirectoryName(fullPath);
             if (!string.IsNullOrWhiteSpace(directory))
@@ -362,24 +789,68 @@ public partial class MainWindow : Window
             Reader.Visibility = Visibility.Visible;
             EmptyStateTextBlock.Visibility = Visibility.Collapsed;
         }
+        catch (OperationCanceledException)
+            when (cancellationToken.IsCancellationRequested)
+        {
+        }
         catch (Exception error)
         {
+            SetDocumentLoading(false);
             ShowOpenError(error);
+        }
+        finally
+        {
+            if (semaphoreEntered)
+            {
+                documentOpenSemaphore_.Release();
+            }
+
+            if (ReferenceEquals(
+                    documentOpenCancellation_,
+                    cancellation))
+            {
+                documentOpenCancellation_ = null;
+            }
+
+            cancellation.Dispose();
         }
     }
 
     /// <summary>
-    /// Читает документ и, только для password-protected PDF, предлагает
-    /// повторный ввод пароля до успешной аутентификации или отмены.
+    /// Отображает название книги и полный путь к исходному файлу в шапке окна.
+    /// </summary>
+    private void UpdateOpenedFileHeader(string fullPath)
+    {
+        var bookTitle = activeDocument_?.Title;
+        TitleBar.FileNameText = string.IsNullOrWhiteSpace(bookTitle)
+            ? Path.GetFileNameWithoutExtension(fullPath)
+            : bookTitle;
+        TitleBar.FilePathText = fullPath;
+        TitleBar.ShowFileInfo = true;
+    }
+
+    /// <summary>
+    /// Читает документ в фоновом потоке и, только для password-protected PDF,
+    /// предлагает повторный ввод пароля до успешной аутентификации или отмены.
     /// Пароль не сохраняется в settings и не добавляется в recent metadata.
     /// </summary>
-    private DocumentModel? ReadDocumentWithPasswordPrompt(
-        string fullPath)
+    private async Task<DocumentModel?> ReadDocumentWithPasswordPromptAsync(
+        string fullPath,
+        CancellationToken cancellationToken)
     {
         try
         {
-            return SupportedFormatRegistry.ReadDocument(
-                fullPath);
+            return await Task.Run(
+                () => string.Equals(
+                    Path.GetExtension(fullPath),
+                    ".pdf",
+                    StringComparison.OrdinalIgnoreCase)
+                    ? PdfDocumentReader.Read(
+                        fullPath,
+                        deferFixedPageImages: true)
+                    : SupportedFormatRegistry.ReadDocument(
+                        fullPath),
+                cancellationToken);
         }
         catch (PdfPasswordException)
             when (string.Equals(
@@ -394,6 +865,8 @@ public partial class MainWindow : Window
 
         while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+
             var dialog =
                 new PdfPasswordWindow(
                     this,
@@ -405,11 +878,17 @@ public partial class MainWindow : Window
                 return null;
             }
 
+            var password =
+                dialog.Password;
+
             try
             {
-                return PdfDocumentReader.Read(
-                    fullPath,
-                    dialog.Password);
+                return await Task.Run(
+                    () => PdfDocumentReader.Read(
+                        fullPath,
+                        password,
+                        deferFixedPageImages: true),
+                    cancellationToken);
             }
             catch (PdfPasswordException)
             {
@@ -438,6 +917,11 @@ public partial class MainWindow : Window
     /// </summary>
     private void ShowOpenError(Exception error)
     {
+        if (windowCloseStarted_)
+        {
+            return;
+        }
+
         MessageBox.Show(
             this,
             error.Message,
@@ -490,8 +974,12 @@ public partial class MainWindow : Window
     /// Перестраивает боковую панель навигации для текущего документа:
     /// оглавление и виртуализированную плёнку фиксированных страниц.
     /// </summary>
-    private void UpdateNavigationPanel(DocumentModel? document)
+    private void UpdateNavigationPanel(
+        DocumentModel? document,
+        string? documentPath = null)
     {
+        CancelPagePreviewRequests(
+            clearImages: true);
         OutlineTree.Items.Clear();
         PagePreviewList.ItemsSource = null;
 
@@ -505,7 +993,13 @@ public partial class MainWindow : Window
 
         var fixedPages = document?.Blocks
             .OfType<DocumentFixedPage>()
-            .Select(page => new PagePreviewItem(page))
+            .Select(page => new PagePreviewItem(
+                page,
+                GetPagePreviewCachePath(
+                    documentPath
+                    ?? throw new InvalidOperationException(
+                        "Fixed-page preview cache requires a document path."),
+                    page)))
             .ToArray()
             ?? Array.Empty<PagePreviewItem>();
 
@@ -526,6 +1020,17 @@ public partial class MainWindow : Window
 
         var hasContents = OutlineTree.Items.Count > 0;
         var hasPages = fixedPages.Length > 0;
+        UpdatePageRotationControls(hasPages);
+        var savedReadingPosition =
+            documentPath == null
+                ? null
+                : ReadingPositionService.GetReadingPosition(
+                    settings_,
+                    documentPath);
+
+        UpdateReadingViewModeControls(
+            hasPages,
+            savedReadingPosition?.ViewMode ?? "scroll");
 
         GoToPageButton.IsEnabled = hasPages;
         PageNumberTextBox.IsEnabled = hasPages;
@@ -607,6 +1112,14 @@ public partial class MainWindow : Window
 
         NavigationPanel.Visibility = visibility;
         NavigationSplitter.Visibility = visibility;
+
+        if (navigationPanelOpen_ &&
+            navigationMode_ == NavigationMode.Pages)
+        {
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Loaded,
+                new Action(RefreshPagePreviewViewport));
+        }
     }
 
     /// <summary>
@@ -637,6 +1150,18 @@ public partial class MainWindow : Window
             mode == NavigationMode.Pages
                 ? Visibility.Visible
                 : Visibility.Collapsed;
+
+        if (mode != NavigationMode.Pages)
+        {
+            CancelPagePreviewRequests(
+                clearImages: true);
+        }
+        else
+        {
+            Dispatcher.BeginInvoke(
+                DispatcherPriority.Loaded,
+                new Action(RefreshPagePreviewViewport));
+        }
 
         ContentsModeButtonText.FontWeight =
             mode == NavigationMode.Contents
@@ -785,148 +1310,6 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Строит облегчённый vector thumbnail только для реально созданного
-    /// виртуализированного элемента списка страниц.
-    /// </summary>
-    private void PagePreviewCanvas_OnLoaded(
-        object sender,
-        RoutedEventArgs e)
-    {
-        if (sender is not Canvas canvas ||
-            canvas.DataContext is not PagePreviewItem item ||
-            canvas.Children.Count > 0)
-        {
-            return;
-        }
-
-        PopulatePagePreview(
-            canvas,
-            item.Page);
-    }
-
-    /// <summary>
-    /// Освобождает визуалы thumbnail, когда виртуализированный элемент
-    /// покидает viewport и может быть переиспользован.
-    /// </summary>
-    private void PagePreviewCanvas_OnUnloaded(
-        object sender,
-        RoutedEventArgs e)
-    {
-        if (sender is Canvas canvas)
-        {
-            canvas.Children.Clear();
-        }
-    }
-
-    /// <summary>
-    /// Создаёт лёгкое структурное превью фиксированной страницы:
-    /// ограниченное число видимых текстовых штрихов и блоков изображений
-    /// в исходной геометрии страницы; прозрачный selectable overlay не рисуется.
-    /// </summary>
-    private static void PopulatePagePreview(
-        Canvas canvas,
-        DocumentFixedPage page)
-    {
-        foreach (var image in page.ImageRuns.Take(8))
-        {
-            var points = new[]
-            {
-                TransformPreviewPoint(image, 0, 0),
-                TransformPreviewPoint(image, 1, 0),
-                TransformPreviewPoint(image, 0, 1),
-                TransformPreviewPoint(image, 1, 1)
-            };
-
-            var left = points.Min(point => point.X);
-            var top = points.Min(point => point.Y);
-            var right = points.Max(point => point.X);
-            var bottom = points.Max(point => point.Y);
-
-            var rectangle = new Rectangle
-            {
-                Width = Math.Max(1, right - left),
-                Height = Math.Max(1, bottom - top),
-                Fill = Brushes.Gainsboro,
-                Stroke = Brushes.DarkGray,
-                StrokeThickness = 0.8,
-                Opacity = 0.8
-            };
-
-            Canvas.SetLeft(
-                rectangle,
-                left);
-
-            Canvas.SetTop(
-                rectangle,
-                top);
-
-            canvas.Children.Add(rectangle);
-        }
-
-        foreach (var run in page.TextRuns
-                     .Where(run => !run.SelectableOverlay)
-                     .Take(96))
-        {
-            if (string.IsNullOrWhiteSpace(run.Text))
-            {
-                continue;
-            }
-
-            var availableWidth = Math.Max(
-                1,
-                page.WidthPoints - run.XPoints);
-
-            var width = Math.Min(
-                availableWidth,
-                Math.Max(
-                    3,
-                    run.Text.Length *
-                    run.FontSizePoints *
-                    0.30));
-
-            var height = Math.Clamp(
-                run.FontSizePoints * 0.16,
-                0.8,
-                4);
-
-            var line = new Rectangle
-            {
-                Width = width,
-                Height = height,
-                Fill = Brushes.DimGray,
-                Opacity = 0.48
-            };
-
-            Canvas.SetLeft(
-                line,
-                Math.Max(0, run.XPoints));
-
-            Canvas.SetTop(
-                line,
-                Math.Max(
-                    0,
-                    run.YPoints -
-                    run.FontSizePoints * 0.72));
-
-            canvas.Children.Add(line);
-        }
-    }
-
-    private static Point TransformPreviewPoint(
-        DocumentFixedImageRun image,
-        double x,
-        double y)
-    {
-        return new Point(
-            image.TransformA * x +
-            image.TransformC * y +
-            image.TransformE,
-            image.TransformB * x +
-            image.TransformD * y +
-            image.TransformF);
-    }
-
-    /// <summary>
     /// Переходит к выбранному пункту оглавления:
     /// внутренние PDF destinations прокручивают WebView2 до страницы,
     /// разрешённые внешние URI открываются стандартным приложением Windows.
@@ -1003,7 +1386,20 @@ public partial class MainWindow : Window
         }
 
         await Reader.CoreWebView2.ExecuteScriptAsync(
-            $"document.getElementById('page-{pageNumber}')?.scrollIntoView({{behavior:'smooth',block:'start'}});");
+            $$"""
+            (() => {
+                const reader = window.__mybookReadingPosition;
+                if (typeof reader?.goToPage === "function") {
+                    return reader.goToPage({{pageNumber}});
+                }
+
+                document.getElementById("page-{{pageNumber}}")?.scrollIntoView({
+                    behavior: "smooth",
+                    block: "start"
+                });
+                return true;
+            })();
+            """);
     }
 
     /// <summary>
@@ -1158,6 +1554,185 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
+    /// Принимает перетаскиваемый поддерживаемый документ и показывает
+    /// эффект копирования, сохраняя исходный файл на месте.
+    /// </summary>
+    private void MainWindow_OnDragOver(
+        object sender,
+        DragEventArgs e)
+    {
+        e.Effects = TryGetDroppedDocumentPath(
+            e.Data,
+            out _)
+            ? DragDropEffects.Copy
+            : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Открывает единственный поддерживаемый документ, переданный в окно
+    /// через Windows FileDrop, в текущем экземпляре MYBOOK.
+    /// </summary>
+    private async void MainWindow_OnDrop(
+        object sender,
+        DragEventArgs e)
+    {
+        if (!TryGetDroppedDocumentPath(
+                e.Data,
+                out var path))
+        {
+            e.Effects = DragDropEffects.None;
+            e.Handled = true;
+            return;
+        }
+
+        e.Effects = DragDropEffects.Copy;
+        e.Handled = true;
+
+        await OpenDroppedDocumentAsync(path);
+    }
+
+    /// <summary>
+    /// Отменяет файловую навигацию WebView2 для поддерживаемого документа
+    /// и передаёт путь обработчику открытия книги в текущем окне.
+    /// URI текущей внутренней навигации сохраняет активную модель документа.
+    /// </summary>
+    private void Reader_OnNavigationStarting(
+        object? sender,
+        CoreWebView2NavigationStartingEventArgs e)
+    {
+        if (readingDocumentUri_ != null &&
+            DocumentReadingPositionScript.IsSameDocumentUri(
+                readingDocumentUri_,
+                e.Uri))
+        {
+            return;
+        }
+
+        if (!TryGetDroppedDocumentUri(
+                e.Uri,
+                out var path))
+        {
+            return;
+        }
+
+        e.Cancel = true;
+
+        Dispatcher.BeginInvoke(
+            DispatcherPriority.Normal,
+            new Action(async () =>
+                await OpenDroppedDocumentAsync(path)));
+    }
+
+    /// <summary>
+    /// Открывает документ один раз, пока предыдущий запрос с тем же путём
+    /// выполняется через окно или файловую навигацию WebView2.
+    /// </summary>
+    private async Task OpenDroppedDocumentAsync(
+        string path)
+    {
+        if (!droppedDocumentsInProgress_.Add(path))
+        {
+            return;
+        }
+
+        try
+        {
+            await OpenDocumentAsync(path);
+        }
+        finally
+        {
+            droppedDocumentsInProgress_.Remove(path);
+        }
+    }
+
+    /// <summary>
+    /// Проверяет, содержит ли источник перетаскивания ровно один существующий
+    /// файл с расширением из реестра поддерживаемых форматов MYBOOK.
+    /// </summary>
+    private static bool TryGetDroppedDocumentPath(
+        IDataObject data,
+        out string path)
+    {
+        path = string.Empty;
+
+        if (!data.GetDataPresent(DataFormats.FileDrop) ||
+            data.GetData(DataFormats.FileDrop) is not string[] files ||
+            files.Length != 1 ||
+            string.IsNullOrWhiteSpace(files[0]))
+        {
+            return false;
+        }
+
+        var fullPath = Path.GetFullPath(files[0]);
+        if (!File.Exists(fullPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            _ = SupportedFormatRegistry.GetByPath(fullPath);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+
+        path = fullPath;
+        return true;
+    }
+
+    /// <summary>
+    /// Преобразует URI локального файла WebView2 в путь существующего
+    /// документа, зарегистрированного среди поддерживаемых форматов MYBOOK.
+    /// </summary>
+    private static bool TryGetDroppedDocumentUri(
+        string uriString,
+        out string path)
+    {
+        path = string.Empty;
+
+        if (!Uri.TryCreate(
+                uriString,
+                UriKind.Absolute,
+                out var uri) ||
+            !uri.IsFile)
+        {
+            return false;
+        }
+
+        var localPath = Path.GetFullPath(uri.LocalPath);
+        if (!File.Exists(localPath))
+        {
+            return false;
+        }
+
+        try
+        {
+            _ = SupportedFormatRegistry.GetByPath(localPath);
+        }
+        catch (InvalidDataException)
+        {
+            return false;
+        }
+
+        path = localPath;
+        return true;
+    }
+
+    /// <summary>
+    /// Повторно рендерит отображаемые фиксированные страницы по запросу F5
+    /// от сфокусированного WebView2.
+    /// </summary>
+    private async void Reader_OnRefreshVisiblePagesRequested(
+        object? sender,
+        EventArgs e)
+    {
+        await RefreshVisiblePagesAsync();
+    }
+
+    /// <summary>
     /// Переключает полноэкранный режим чтения из панели инструментов.
     /// </summary>
     private void FullScreenButton_OnClick(
@@ -1169,9 +1744,11 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Переключает полноэкранный режим чтения по F11, plain F или Enter.
-    /// Комбинации с Ctrl/Alt/Shift не перехватываются, поэтому Ctrl+F
-    /// передаётся WebView2 для встроенного поиска по document text layer.
+    /// Переключает полноэкранный режим по F11, plain F или Enter,
+    /// завершает его по Escape, повторно рендерит отображаемые страницы по F5
+    /// и передаёт клавиши прокрутки или
+    /// перелистывания активному документу. Комбинации с Ctrl/Alt/Shift
+    /// передаются WebView2.
     /// </summary>
     private void MainWindow_OnPreviewKeyDown(
         object sender,
@@ -1183,6 +1760,24 @@ public partial class MainWindow : Window
         var modifiers =
             System.Windows.Input.Keyboard.Modifiers;
 
+        if (modifiers == System.Windows.Input.ModifierKeys.None &&
+            key == System.Windows.Input.Key.F5 &&
+            Reader.Visibility == Visibility.Visible)
+        {
+            e.Handled = true;
+            _ = RefreshVisiblePagesAsync();
+            return;
+        }
+
+        if (fullScreen_ &&
+            modifiers == System.Windows.Input.ModifierKeys.None &&
+            key == System.Windows.Input.Key.Escape)
+        {
+            e.Handled = true;
+            SetFullScreen(false);
+            return;
+        }
+
         var toggleFullScreen =
             key == System.Windows.Input.Key.F11 ||
             (modifiers ==
@@ -1191,14 +1786,91 @@ public partial class MainWindow : Window
               key == System.Windows.Input.Key.Enter ||
               key == System.Windows.Input.Key.Return));
 
-        if (!toggleFullScreen)
+        if (toggleFullScreen)
+        {
+            e.Handled = true;
+            SetFullScreen(
+                !fullScreen_);
+            return;
+        }
+
+        if (modifiers != System.Windows.Input.ModifierKeys.None ||
+            e.OriginalSource is TextBox or PasswordBox or ComboBox ||
+            !Reader.IsKeyboardFocusWithin &&
+            System.Windows.Input.Keyboard.FocusedElement != this &&
+            System.Windows.Input.Keyboard.FocusedElement != null ||
+            Reader.Visibility != Visibility.Visible ||
+            readingDocumentPath_ == null ||
+            !readingPositionReady_)
+        {
+            return;
+        }
+
+        var readerKey = key switch
+        {
+            System.Windows.Input.Key.PageUp => "PageUp",
+            System.Windows.Input.Key.PageDown => "PageDown",
+            System.Windows.Input.Key.Up => "ArrowUp",
+            System.Windows.Input.Key.Down => "ArrowDown",
+            System.Windows.Input.Key.Left => "ArrowLeft",
+            System.Windows.Input.Key.Right => "ArrowRight",
+            System.Windows.Input.Key.Space => " ",
+            _ => null
+        };
+
+        if (readerKey == null)
         {
             return;
         }
 
         e.Handled = true;
-        SetFullScreen(
-            !fullScreen_);
+        _ = SendReaderKeyAsync(readerKey);
+    }
+
+    /// <summary>
+    /// Передаёт клавишу навигации установленному обработчику активного
+    /// WebView2 сеанса. Ошибки навигации фиксируются в диагностике и не
+    /// прерывают чтение документа.
+    /// </summary>
+    private async Task SendReaderKeyAsync(
+        string key)
+    {
+        var core = Reader.CoreWebView2;
+        var token = readingDocumentToken_;
+        var navigationId = readingNavigationId_;
+
+        if (!readerInitialized_ ||
+            !readingPositionReady_ ||
+            core == null ||
+            token == null ||
+            navigationId == null)
+        {
+            return;
+        }
+
+        try
+        {
+            await core.ExecuteScriptAsync(
+                "window.__mybookReadingPosition?.handleKey(" +
+                JsonSerializer.Serialize(key) +
+                ");");
+
+            if (windowCloseStarted_ ||
+                readingDocumentToken_ != token ||
+                readingNavigationId_ != navigationId ||
+                !ReferenceEquals(
+                    Reader.CoreWebView2,
+                    core))
+            {
+                return;
+            }
+        }
+        catch (Exception error)
+        {
+            ParserTrace.Write(
+                "reading-navigation",
+                $"keyboard-command-failed navigation={navigationId.Value} key={key} error={error}");
+        }
     }
 
     /// <summary>
@@ -1220,8 +1892,8 @@ public partial class MainWindow : Window
 
     /// <summary>
     /// Включает или выключает полноэкранный режим чтения.
-    /// В полноэкранном режиме скрываются шапка, панель инструментов и боковая навигация;
-    /// при выходе восстанавливаются состояние окна и видимость навигации.
+    /// Скрывает верхние панели и боковую навигацию, сохраняя нижнюю панель
+    /// управления страницами; при выходе восстанавливает состояние окна и навигации.
     /// </summary>
     private void SetFullScreen(bool enabled)
     {
@@ -1240,12 +1912,20 @@ public partial class MainWindow : Window
             SetNavigationPanelVisibility(false);
             TitleBar.Visibility = Visibility.Collapsed;
             ToolBarPanel.Visibility = Visibility.Collapsed;
+            ReaderBottomPanel.Visibility =
+                readingPositionReady_ || readingDocumentPath_ != null
+                    ? Visibility.Visible
+                    : Visibility.Collapsed;
             WindowState = WindowState.Maximized;
             return;
         }
 
         TitleBar.Visibility = Visibility.Visible;
         ToolBarPanel.Visibility = Visibility.Visible;
+        ReaderBottomPanel.Visibility =
+            readingPositionReady_ || readingDocumentPath_ != null
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         WindowState = windowStateBeforeFullScreen_;
 
         if (navigationPanelOpenBeforeFullScreen_)
@@ -1319,13 +1999,50 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Синхронизирует элементы управления масштабом после изменения ZoomFactor,
-    /// включая нативное изменение WebView2 через Ctrl + колесо мыши.
+    /// Синхронизирует масштаб потокового документа с WebView2. Фиксированные
+    /// страницы сохраняют WebView2.ZoomFactor равным 100%, а пользовательский
+    /// масштаб применяется к готовым страницам отдельным DOM-преобразованием.
     /// </summary>
-    private void Reader_OnZoomFactorChanged(
+    private async void Reader_OnZoomFactorChanged(
         object? sender,
         object e)
     {
+        if (windowCloseStarted_ ||
+            zoomAnimationUpdating_)
+        {
+            return;
+        }
+
+        if (HasFixedPages)
+        {
+            if (Math.Abs(Reader.ZoomFactor - 1.0) > 0.0001)
+            {
+                zoomAnimationUpdating_ = true;
+                try
+                {
+                    Reader.ZoomFactor = 1.0;
+                }
+                finally
+                {
+                    zoomAnimationUpdating_ = false;
+                }
+            }
+
+            requestedZoomFactor_ = null;
+            StopZoomAnimation();
+
+            try
+            {
+                await ApplyPageViewSettingsAsync();
+            }
+            catch (Exception error)
+            {
+                ShowReadingPositionError(error);
+            }
+
+            return;
+        }
+
         zoomFactor_ = Math.Clamp(
             Reader.ZoomFactor,
             MinimumZoomFactor,
@@ -1333,29 +2050,121 @@ public partial class MainWindow : Window
 
         if (Reader.ZoomFactor != zoomFactor_)
         {
-            Reader.ZoomFactor = zoomFactor_;
+            zoomAnimationUpdating_ = true;
+            try
+            {
+                Reader.ZoomFactor = zoomFactor_;
+            }
+            finally
+            {
+                zoomAnimationUpdating_ = false;
+            }
         }
 
         UpdateZoomControls();
+
+        requestedZoomFactor_ = null;
+        StopZoomAnimation();
+
+        try
+        {
+            await RefreshReadingNavigationAsync();
+        }
+        catch (Exception error)
+        {
+            ShowReadingPositionError(error);
+        }
     }
 
     /// <summary>
-    /// Устанавливает масштаб WebView2 в диапазоне 50–200%,
-    /// сохраняет его для следующих документов текущего окна и обновляет элементы управления.
+    /// Сохраняет центральный якорь документа и анимирует WebView2
+    /// к целевому масштабу в диапазоне 50–200%.
     /// </summary>
-    private void SetZoomFactor(double value)
+    private async void SetZoomFactor(double value)
     {
-        zoomFactor_ = Math.Clamp(
+        if (windowCloseStarted_)
+        {
+            return;
+        }
+
+        var target = Math.Clamp(
             Math.Round(value, 1, MidpointRounding.AwayFromZero),
             MinimumZoomFactor,
             MaximumZoomFactor);
 
-        if (readerInitialized_)
+        if (HasFixedPages)
         {
-            Reader.ZoomFactor = zoomFactor_;
+            var previousZoom = zoomFactor_;
+
+            try
+            {
+                await PersistCurrentReadingPositionAsync();
+                zoomFactor_ = target;
+                requestedZoomFactor_ = null;
+                UpdateZoomControls();
+                await ApplyPageViewSettingsAsync();
+                PersistCurrentViewSettings();
+            }
+            catch (Exception error)
+            {
+                zoomFactor_ = previousZoom;
+                UpdateZoomControls();
+
+                try
+                {
+                    await ApplyPageViewSettingsAsync();
+                }
+                catch (Exception restoreError)
+                {
+                    ShowReadingPositionError(
+                        new AggregateException(
+                            error,
+                            restoreError));
+                    return;
+                }
+
+                ShowReadingPositionError(error);
+            }
+
+            return;
         }
 
-        UpdateZoomControls();
+        if (readerInitialized_ &&
+            Math.Abs(Reader.ZoomFactor - target) < 0.0001)
+        {
+            zoomFactor_ = target;
+            requestedZoomFactor_ = null;
+            UpdateZoomControls();
+            return;
+        }
+
+        var requestId = ++zoomRequestId_;
+        requestedZoomFactor_ = target;
+
+        try
+        {
+            var anchor = await CaptureZoomAnchorAsync();
+
+            if (windowCloseStarted_ ||
+                requestId != zoomRequestId_)
+            {
+                return;
+            }
+
+            zoomAnimationAnchor_ = anchor;
+            await ApplyZoomFactorAsync(
+                target,
+                requestId);
+        }
+        catch (Exception error)
+        {
+            if (requestId == zoomRequestId_)
+            {
+                requestedZoomFactor_ = null;
+            }
+
+            ShowReadingPositionError(error);
+        }
     }
 
     /// <summary>
@@ -1388,30 +2197,45 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Лёгкая запись страницы для виртуализированной плёнки.
-    /// Хранит ссылку на уже разобранную фиксированную страницу,
-    /// а thumbnail строится только при появлении элемента в viewport.
+    /// Хранит модель фиксированной страницы, постоянный путь её PNG-миниатюры
+    /// и frozen BitmapSource, когда элемент входит в активный диапазон списка.
     /// </summary>
-    private sealed class PagePreviewItem
+    private sealed class PagePreviewItem : System.ComponentModel.INotifyPropertyChanged
     {
-        public PagePreviewItem(DocumentFixedPage page)
+        public PagePreviewItem(
+            DocumentFixedPage page,
+            string cachePath)
         {
             Page = page;
+            CachePath = cachePath;
         }
 
         public DocumentFixedPage Page { get; }
 
+        public string CachePath { get; }
+
         public int PageNumber => Page.PageNumber;
 
-        public double PreviewWidth =>
-            Math.Max(
-                1,
-                Page.WidthPoints);
+        public System.Windows.Media.ImageSource? PreviewImage { get; private set; }
 
-        public double PreviewHeight =>
-            Math.Max(
-                1,
-                Page.HeightPoints);
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+
+        public void SetPreviewImage(
+            System.Windows.Media.ImageSource? image)
+        {
+            if (ReferenceEquals(
+                    PreviewImage,
+                    image))
+            {
+                return;
+            }
+
+            PreviewImage = image;
+            PropertyChanged?.Invoke(
+                this,
+                new System.ComponentModel.PropertyChangedEventArgs(
+                    nameof(PreviewImage)));
+        }
     }
 
     /// <summary>

@@ -44,9 +44,9 @@ internal sealed class AppSettingsStore
     }
 
     /// <summary>
-    /// Возвращает настройки из локального JSON либо defaults, если файл
-    /// отсутствует. Типографика и история позиций проходят строгую
-    /// валидацию; некорректное содержимое не заменяется defaults.
+    /// Загружает пользовательские настройки и нормализует историю позиций.
+    /// Устаревшие и некорректные якоря сбрасываются с сохранением допустимых
+    /// координат; повреждённые отдельные записи не блокируют открытие документов.
     /// </summary>
     public AppSettings Load()
     {
@@ -68,8 +68,22 @@ internal sealed class AppSettingsStore
         }
 
         settings.ReadingTypography.Validate();
-        ReadingPositionService.Validate(
-            settings.ReadingPositions);
+
+        settings.ReadingPositions =
+            ReadingPositionService.Normalize(
+                settings.ReadingPositions,
+                out var positionsChanged);
+
+        if (positionsChanged)
+        {
+            Save(settings);
+        }
+        else
+        {
+            ReadingPositionService.Validate(
+                settings.ReadingPositions);
+        }
+
         return settings;
     }
 

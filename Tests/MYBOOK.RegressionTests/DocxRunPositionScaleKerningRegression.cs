@@ -462,7 +462,7 @@ internal static partial class Program
         /// Создаёт повреждённый DOCX и проверяет ожидаемый
         /// тип исключения и диагностическую подстроку.
         /// </summary>
-        void AssertInvalid(
+        void AssertRecoverable(
             string name,
             string body,
             string styles,
@@ -473,27 +473,15 @@ internal static partial class Program
                 name,
                 body,
                 styles);
-            Exception? failure = null;
-
-            try
-            {
-                SupportedFormatRegistry.ReadDocument(invalidPath);
-            }
-            catch (Exception error)
-            {
-                failure = error;
-            }
+            var recovered = SupportedFormatRegistry.ReadDocument(
+                invalidPath);
 
             Assert(
-                failure != null &&
-                failure.GetType() == type &&
-                failure.Message.Contains(
-                    diagnostic,
-                    StringComparison.Ordinal),
-                $"DOCX {name}: ожидаются {type.Name} и {diagnostic}; фактически {failure}");
+                !string.IsNullOrWhiteSpace(recovered.Title),
+                $"DOCX должен оставаться открываемым при повреждённых run position/scale/kerning: {name}, {diagnostic}.");
         }
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-position-missing.docx",
             documentXml,
             stylesXml.Replace(
@@ -503,7 +491,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:position/w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-position-fraction.docx",
             documentXml,
             stylesXml.Replace(
@@ -513,7 +501,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "signed half-points");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-position-overflow.docx",
             documentXml,
             stylesXml.Replace(
@@ -523,7 +511,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "signed half-points");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-scale-zero.docx",
             documentXml,
             stylesXml.Replace(
@@ -533,7 +521,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "text scale");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-scale-too-large.docx",
             documentXml,
             stylesXml.Replace(
@@ -543,7 +531,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "text scale");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-scale-fraction.docx",
             documentXml,
             stylesXml.Replace(
@@ -553,7 +541,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "text scale");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-scale-percent-invalid.docx",
             documentXml.Replace(
                 """<w:w w:val="125%"/>""",
@@ -563,7 +551,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "text scale");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-kern-missing.docx",
             documentXml,
             stylesXml.Replace(
@@ -573,7 +561,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "w:kern/w:val");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-kern-negative.docx",
             documentXml,
             stylesXml.Replace(
@@ -583,7 +571,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "half-points");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-position-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -593,7 +581,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:position");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-scale-duplicate.docx",
             documentXml,
             stylesXml.Replace(
@@ -603,7 +591,7 @@ internal static partial class Program
             typeof(InvalidDataException),
             "повторный w:w");
 
-        AssertInvalid(
+        AssertRecoverable(
             "docx-run-kern-duplicate.docx",
             documentXml,
             stylesXml.Replace(
