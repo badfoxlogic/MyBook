@@ -146,6 +146,7 @@ internal static partial class Program
             ("DOCX reader", () => TestDocxReader(temporaryDirectory)),
             ("DOCX hierarchical outlines", () => TestDocxOutlines(temporaryDirectory)),
             ("DOCX numbering sequences", () => TestDocxNumbering(temporaryDirectory)),
+            ("DOCX style-based list numbering", () => TestDocxStyleBasedListNumbering(temporaryDirectory)),
             ("DOCX core properties", () => TestDocxCoreProperties(temporaryDirectory)),
             ("DOCX character styles", () => TestDocxCharacterStyles(temporaryDirectory)),
             ("DOCX document style defaults", () => TestDocxStyleDefaults(temporaryDirectory)),
