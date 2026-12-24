@@ -123,6 +123,7 @@ internal static partial class Program
             ("DOC section table", TestDocSectionTable),
             ("DOC paragraph properties", TestDocParagraphProperties),
             ("DOC character style", TestDocCharacterStyle),
+            ("DOC character emphasis and spacing", DocCharacterEmphasisSpacingRegression.Run),
             ("DOC table style", TestDocTableStyle),
             ("DOC table definition", TestDocTableDefinition),
             ("DOC nested tables", TestDocNestedTables),
