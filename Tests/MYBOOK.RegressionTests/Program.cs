@@ -24,6 +24,7 @@ namespace MYBOOK.RegressionTests;
 /// Второй аргумент командной строки выбирает тест по точному имени.
 /// Аргумент --no-books выполняет все тесты, кроме проверок книжного каталога
 /// и книжного corpus smoke, без доступа к каталогу Books.
+/// Аргумент --quality выполняет этот suite с расширенным DOC/PDF mutation corpus.
 /// Без второго аргумента выполняется полный regression suite.
 /// Ошибки тестов выводятся с полным exception и stack trace.
 /// </summary>
@@ -39,14 +40,25 @@ internal static partial class Program
 
         Directory.CreateDirectory(temporaryDirectory);
 
+        var qualityMode = args.Skip(1).Any(argument =>
+            string.Equals(
+                argument,
+                "--quality",
+                StringComparison.Ordinal));
+
         var tests = new (string Name, Action Test)[]
         {
             ("Supported format registry", TestSupportedFormatRegistry),
             ("Application icon resolution", TestApplicationIcon),
             ("Reading typography settings", TestReadingTypographySettings),
             ("Per-document reading positions", () => TestReadingPositions(temporaryDirectory)),
+            ("Per-document bookmarks", () => TestBookmarks(temporaryDirectory)),
             ("Document input guard", () => TestDocumentInputGuard(temporaryDirectory)),
             ("Binary malformed inputs", () => TestBinaryMalformedInputs(temporaryDirectory)),
+            ("DOC/PDF mutation corpus", () => TestBinaryMutationCorpus(
+                temporaryDirectory,
+                repositoryRoot,
+                qualityMode)),
             ("TXT reader", () => TestTextReader(temporaryDirectory)),
             ("MOBI reader", () => TestMobiReader(temporaryDirectory)),
             ("MOBI corpus compatibility", () => TestMobiCorpus(repositoryRoot)),
@@ -111,6 +123,7 @@ internal static partial class Program
             ("DOC section table", TestDocSectionTable),
             ("DOC paragraph properties", TestDocParagraphProperties),
             ("DOC character style", TestDocCharacterStyle),
+            ("DOC table style", TestDocTableStyle),
             ("DOC table definition", TestDocTableDefinition),
             ("DOC nested tables", TestDocNestedTables),
             ("DOC footnote tables", TestDocFootnoteTables),
@@ -140,6 +153,7 @@ internal static partial class Program
             ("DOCX paragraph layout", () => TestDocxParagraphLayout(temporaryDirectory)),
             ("DOCX table paragraphs and tabs", () => TestDocxTableParagraphTabs(temporaryDirectory)),
             ("DOCX paragraph pagination controls", () => TestDocxParagraphPagination(temporaryDirectory)),
+            ("DOCX measured page layout", TestDocumentFlowPagination),
             ("DOCX paragraph borders and shading", () => TestDocxParagraphBordersShading(temporaryDirectory)),
             ("DOCX theme colors", () => TestDocxThemeColors(temporaryDirectory)),
             ("DOCX run theme colors", () => TestDocxRunThemeColors(temporaryDirectory)),
@@ -205,6 +219,7 @@ internal static partial class Program
             ("PDF reader", () => TestPdfReader(temporaryDirectory)),
             ("PDF deferred images", () => TestPdfDeferredImages(temporaryDirectory)),
             ("PDF HTML text batching", TestPdfHtmlTextBatching),
+            ("PDF RunLength filter", () => TestPdfRunLengthFilter(temporaryDirectory)),
             ("PDF CMap dictionaries", () => TestPdfCMapDictionaries(temporaryDirectory)),
             ("PDF CMap code spaces", () => TestPdfCMapCodeSpaces(temporaryDirectory)),
             ("PDF TIFF and PNG predictors", () => TestPdfPredictors(temporaryDirectory)),
@@ -217,7 +232,7 @@ internal static partial class Program
             ("Supported corpus smoke", () => TestSupportedCorpusSmoke(repositoryRoot))
         };
 
-        var selectedTests =
+        var selectedTests = qualityMode ||
             args.Length > 1 &&
             string.Equals(
                 args[1],
@@ -6752,6 +6767,7 @@ internal static partial class Program
                 Bold = false,
                 Italic = false,
                 Underline = false,
+                Strikethrough = false,
                 Superscript = false,
                 Subscript = false,
                 FontSizePoints = 10,
@@ -6827,7 +6843,9 @@ internal static partial class Program
             "DOC sprmCPlain должен сбрасывать character style/direct properties к paragraph style, сохраняя picture location и последующие direct SPRM.");
 
         static byte[] BuildMajorityGrpprl(
-            ushort? characterStyleIndex)
+            ushort? characterStyleIndex,
+            bool includeMatchingCriteria = false,
+            bool appendBoldAfterMajority = false)
         {
             var bytes = new List<byte>();
             if (characterStyleIndex is { } styleIndex)
@@ -6838,20 +6856,40 @@ internal static partial class Program
             }
 
             bytes.AddRange(new byte[] { 0x35, 0x08, 0x01 });
+            bytes.AddRange(new byte[] { 0x36, 0x08, 0x01 });
+            bytes.AddRange(new byte[] { 0x37, 0x08, 0x01 });
+            bytes.AddRange(new byte[] { 0x43, 0x4A, 0x1C, 0x00 });
             bytes.AddRange(new byte[] { 0x3E, 0x2A, 0x01 });
             bytes.AddRange(new byte[] { 0x48, 0x2A, 0x01 });
             bytes.AddRange(new byte[] { 0x70, 0x68, 0xFF, 0x00, 0x00, 0x00 });
 
-            var criteria = new byte[]
+            var criteria = new List<byte>();
+            if (includeMatchingCriteria)
+            {
+                criteria.AddRange(new byte[]
+                {
+                    0x35, 0x08, 0x01,
+                    0x36, 0x08, 0x01,
+                    0x37, 0x08, 0x01,
+                    0x43, 0x4A, 0x1C, 0x00
+                });
+            }
+
+            criteria.AddRange(new byte[]
             {
                 0x3E, 0x2A, 0x01,
                 0x48, 0x2A, 0x01,
                 0x70, 0x68, 0xFF, 0x00, 0x00, 0x00
-            };
+            });
             bytes.Add(0x47);
             bytes.Add(0xCA);
-            bytes.Add(checked((byte)criteria.Length));
+            bytes.Add(checked((byte)criteria.Count));
             bytes.AddRange(criteria);
+            if (appendBoldAfterMajority)
+            {
+                bytes.AddRange(new byte[] { 0x35, 0x08, 0x01 });
+            }
+
             return bytes.ToArray();
         }
 
@@ -6866,11 +6904,52 @@ internal static partial class Program
 
         Assert(
             majorityResolved.Bold == true &&
+            majorityResolved.Italic == true &&
+            majorityResolved.FontSizePoints == 14 &&
+            majorityResolved.Strikethrough == true &&
             majorityResolved.Underline == false &&
             majorityResolved.Superscript == false &&
             majorityResolved.Subscript == false &&
             majorityResolved.TextColor == "#000000",
-            "DOC sprmCMajority должен reset-ить совпавшие underline/script/color к paragraph style, не затрагивая bold.");
+            "DOC sprmCMajority должен reset-ить совпавшие underline/script/color и сохранять несовпавшие toggle values.");
+
+        var majorityToggleDirect =
+            DocDocumentReader.ReadCharacterGrpprl(
+                BuildMajorityGrpprl(null, includeMatchingCriteria: true));
+        var majorityToggleResolved =
+            DocDocumentReader.ResolveCharacterFormatting(
+                paragraphStyleFormatting,
+                majorityToggleDirect,
+                styles);
+
+        Assert(
+            majorityToggleResolved.Bold == false &&
+            majorityToggleResolved.Italic == false &&
+            majorityToggleResolved.FontSizePoints == 10 &&
+            majorityToggleResolved.Strikethrough == false &&
+            majorityToggleResolved.Underline == false &&
+            majorityToggleResolved.Superscript == false &&
+            majorityToggleResolved.Subscript == false &&
+            majorityToggleResolved.TextColor == "#000000",
+            "DOC sprmCMajority должен сбрасывать совпавшие bold/italic/strike/underline/script/color к paragraph style.");
+
+        var majorityFollowedByDirect =
+            DocDocumentReader.ReadCharacterGrpprl(
+                BuildMajorityGrpprl(
+                    null,
+                    includeMatchingCriteria: true,
+                    appendBoldAfterMajority: true));
+        var majorityFollowedByDirectResolved =
+            DocDocumentReader.ResolveCharacterFormatting(
+                paragraphStyleFormatting,
+                majorityFollowedByDirect,
+                styles);
+
+        Assert(
+            majorityFollowedByDirectResolved.Bold == true &&
+            majorityFollowedByDirectResolved.Italic == false &&
+            majorityFollowedByDirectResolved.Strikethrough == false,
+            "DOC direct CHPX после sprmCMajority должен сохранять более позднее bold formatting.");
 
         var majorityStyledDirect =
             DocDocumentReader.ReadCharacterGrpprl(
@@ -6887,6 +6966,198 @@ internal static partial class Program
             majorityStyledResolved.Subscript == false &&
             majorityStyledResolved.TextColor == "#FF0000",
             "DOC sprmCMajority должен игнорироваться при non-default character style.");
+
+        static byte[] BuildMajorityLanguageGrpprl(
+            ushort comparisonLanguageId,
+            ushort comparisonEastAsiaLanguageId,
+            ushort comparisonBiLanguageId,
+            byte comparisonHint,
+            bool appendDirectAfterMajority = false)
+        {
+            var bytes = new List<byte>
+            {
+                0x73, 0x48, 0x0C, 0x04,
+                0x74, 0x48, 0x12, 0x04,
+                0x5F, 0x48, 0x0D, 0x04,
+                0x6F, 0x28, 0x02
+            };
+            var criteria = new List<byte>
+            {
+                0x6D, 0x48,
+                (byte)comparisonLanguageId,
+                (byte)(comparisonLanguageId >> 8),
+                0x6E, 0x48,
+                (byte)comparisonEastAsiaLanguageId,
+                (byte)(comparisonEastAsiaLanguageId >> 8),
+                0x5F, 0x48,
+                (byte)comparisonBiLanguageId,
+                (byte)(comparisonBiLanguageId >> 8),
+                0x6F, 0x28,
+                comparisonHint
+            };
+
+            bytes.AddRange(new byte[]
+            {
+                0x47, 0xCA, checked((byte)criteria.Count)
+            });
+            bytes.AddRange(criteria);
+
+            if (appendDirectAfterMajority)
+            {
+                bytes.AddRange(new byte[]
+                {
+                    0x73, 0x48, 0x07, 0x04,
+                    0x6F, 0x28, 0x01
+                });
+            }
+
+            return bytes.ToArray();
+        }
+
+        var languageParagraphStyle = new DocDocumentReader.DocCharacterFormatting
+        {
+            LanguageId = 0x0409,
+            EastAsiaLanguageId = 0x0411,
+            BiLanguageId = 0x0401,
+            FontHint = 0x00
+        };
+        var majorityLanguageDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityLanguageGrpprl(0x040C, 0x0412, 0x040D, 0x02));
+        var majorityLanguageResolved = DocDocumentReader.ResolveCharacterFormatting(
+            languageParagraphStyle,
+            majorityLanguageDirect,
+            styles);
+
+        Assert(
+            majorityLanguageResolved.LanguageId == 0x0409 &&
+            majorityLanguageResolved.EastAsiaLanguageId == 0x0411 &&
+            majorityLanguageResolved.BiLanguageId == 0x0401 &&
+            majorityLanguageResolved.FontHint == 0x00,
+            "DOC sprmCMajority должен сбрасывать совпавшие default/East Asia/Bi LID и idctHint к paragraph style.");
+
+        var majorityLanguageMismatchDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityLanguageGrpprl(0x0407, 0x0412, 0x0401, 0x01));
+        var majorityLanguageMismatchResolved = DocDocumentReader.ResolveCharacterFormatting(
+            languageParagraphStyle,
+            majorityLanguageMismatchDirect,
+            styles);
+
+        Assert(
+            majorityLanguageMismatchResolved.LanguageId == 0x040C &&
+            majorityLanguageMismatchResolved.EastAsiaLanguageId == 0x0411 &&
+            majorityLanguageMismatchResolved.BiLanguageId == 0x040D &&
+            majorityLanguageMismatchResolved.FontHint == 0x02,
+            "DOC sprmCMajority должен сбрасывать только языковые свойства и hint, совпавшие с comparison controls.");
+
+        var majorityLanguageAfterDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityLanguageGrpprl(0x040C, 0x0412, 0x040D, 0x02, appendDirectAfterMajority: true));
+        var majorityLanguageAfterDirectResolved = DocDocumentReader.ResolveCharacterFormatting(
+            languageParagraphStyle,
+            majorityLanguageAfterDirect,
+            styles);
+
+        Assert(
+            majorityLanguageAfterDirectResolved.LanguageId == 0x0407 &&
+            majorityLanguageAfterDirectResolved.EastAsiaLanguageId == 0x0411 &&
+            majorityLanguageAfterDirectResolved.BiLanguageId == 0x0401 &&
+            majorityLanguageAfterDirectResolved.FontHint == 0x01,
+            "DOC direct language SPRM и idctHint после sprmCMajority должны сохранять свой приоритет.");
+
+        var languagePlainReset = DocDocumentReader.ReadCharacterGrpprl(
+            new byte[]
+            {
+                0x73, 0x48, 0x09, 0x04,
+                0x74, 0x48, 0x11, 0x04,
+                0x5F, 0x48, 0x01, 0x04,
+                0x6F, 0x28, 0x02,
+                0x33, 0x2A, 0x00
+            });
+
+        Assert(
+            languagePlainReset.LanguageId == null &&
+            languagePlainReset.EastAsiaLanguageId == null &&
+            languagePlainReset.BiLanguageId == null &&
+            languagePlainReset.FontHint == null,
+            "DOC sprmCPlain должен сбрасывать языковые slots и idctHint.");
+
+        var languageMetadataHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = "DOC language metadata",
+                Blocks = new DocumentBlock[]
+                {
+                    new DocumentParagraph
+                    {
+                        Inlines = new DocumentInline[]
+                        {
+                            new DocumentInline
+                            {
+                                Text = "Language metadata",
+                                LanguageId = 0x040C,
+                                EastAsiaLanguageId = 0x0412,
+                                BidiLanguageId = 0x040D,
+                                LanguageHint = 0x02
+                            }
+                        }
+                    }
+                }
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            languageMetadataHtml,
+            "data-run-language-id=\"1036\"",
+            "DOC default language ID metadata");
+        AssertContains(
+            languageMetadataHtml,
+            "data-run-east-asia-language-id=\"1042\"",
+            "DOC East Asia language ID metadata");
+        AssertContains(
+            languageMetadataHtml,
+            "data-run-bidi-language-id=\"1037\"",
+            "DOC Bi language ID metadata");
+        AssertContains(
+            languageMetadataHtml,
+            "data-run-language-hint=\"2\"",
+            "DOC language hint metadata");
+
+        var biFontMetadataHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = "DOC Bi font size metadata",
+                Blocks = new DocumentBlock[]
+                {
+                    new DocumentParagraph
+                    {
+                        Inlines = new DocumentInline[]
+                        {
+                            new DocumentInline
+                            {
+                                Text = "\u0E01",
+                                FontSizePoints = 14,
+                                NonComplexFontSizePoints = 10,
+                                ComplexScriptFontSizePoints = 14,
+                                ForcedComplexScript = true,
+                                LanguageHint = 0x02
+                            }
+                        }
+                    }
+                }
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            biFontMetadataHtml,
+            "font-size:14pt;",
+            "DOC complex-script size CSS");
+        AssertContains(
+            biFontMetadataHtml,
+            "data-font-size-cs-pt=\"14\"",
+            "DOC complex-script size metadata");
+        AssertContains(
+            biFontMetadataHtml,
+            "data-forced-complex-script=\"true\"",
+            "DOC complex-script hint metadata");
 
         static byte[] BuildFfn(
             string name,
@@ -7036,6 +7307,350 @@ internal static partial class Program
                 defaults) == "Times New Roman",
             "DOC explicit CHPX font должен переопределять STSHI default.");
 
+        static byte[] BuildMajorityFontGrpprl(
+            short eastAsiaIndex,
+            bool appendAsciiAfterMajority = false)
+        {
+            var bytes = new List<byte>
+            {
+                0x4F, 0x4A, 0x00, 0x00,
+                0x50, 0x4A,
+                (byte)eastAsiaIndex, (byte)(eastAsiaIndex >> 8),
+                0x51, 0x4A, 0x03, 0x00,
+                0x5E, 0x4A, 0x01, 0x00
+            };
+            var criteria = new byte[]
+            {
+                0x4F, 0x4A, 0x00, 0x00,
+                0x50, 0x4A,
+                (byte)eastAsiaIndex, (byte)(eastAsiaIndex >> 8),
+                0x51, 0x4A, 0x03, 0x00,
+                0x5E, 0x4A, 0x01, 0x00
+            };
+
+            bytes.AddRange(new byte[] { 0x47, 0xCA, checked((byte)criteria.Length) });
+            bytes.AddRange(criteria);
+
+            if (appendAsciiAfterMajority)
+            {
+                bytes.AddRange(new byte[] { 0x4F, 0x4A, 0x02, 0x00 });
+            }
+
+            return bytes.ToArray();
+        }
+
+        static byte[] BuildMajorityBiFontSizeGrpprl(
+            ushort directBiHalfPoints,
+            ushort? comparisonBiHalfPoints,
+            ushort? appendBiHalfPoints = null)
+        {
+            var bytes = new List<byte>
+            {
+                0x61, 0x4A,
+                (byte)directBiHalfPoints,
+                (byte)(directBiHalfPoints >> 8)
+            };
+            var criteria = comparisonBiHalfPoints is { } comparison
+                ? new byte[]
+                {
+                    0x61, 0x4A,
+                    (byte)comparison,
+                    (byte)(comparison >> 8)
+                }
+                : Array.Empty<byte>();
+
+            bytes.AddRange(new byte[] { 0x47, 0xCA, checked((byte)criteria.Length) });
+            bytes.AddRange(criteria);
+
+            if (appendBiHalfPoints is { } appended)
+            {
+                bytes.AddRange(new byte[]
+                {
+                    0x61, 0x4A,
+                    (byte)appended,
+                    (byte)(appended >> 8)
+                });
+            }
+
+            return bytes.ToArray();
+        }
+
+        static byte[] BuildMajorityBiDefaultGrpprl(
+            ushort directBiHalfPoints,
+            bool includeCsHint = false)
+        {
+            var bytes = new List<byte>
+            {
+                0x61, 0x4A,
+                (byte)directBiHalfPoints,
+                (byte)(directBiHalfPoints >> 8)
+            };
+
+            if (includeCsHint)
+            {
+                bytes.AddRange(new byte[] { 0x6F, 0x28, 0x02 });
+            }
+
+            bytes.AddRange(new byte[] { 0x47, 0xCA, 0x00 });
+            return bytes.ToArray();
+        }
+
+        var fontParagraphStyle = new DocDocumentReader.DocCharacterFormatting
+        {
+            FontAsciiIndex = 3,
+            FontEastAsiaIndex = 2,
+            FontOtherIndex = 1,
+            FontBiIndex = 2
+        };
+        var majorityFontDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityFontGrpprl(0),
+            defaultFonts: defaults);
+        var majorityFontResolved = DocDocumentReader.ResolveCharacterFormatting(
+            fontParagraphStyle,
+            majorityFontDirect,
+            styles,
+            defaults,
+            fonts);
+
+        Assert(
+            majorityFontResolved.FontAsciiIndex == 3 &&
+            majorityFontResolved.FontEastAsiaIndex == 0 &&
+            majorityFontResolved.FontOtherIndex == 1 &&
+            majorityFontResolved.FontBiIndex == 2,
+            "DOC sprmCMajority должен сбрасывать совпавшие четыре font slots и сохранять East Asia TNR exception.");
+
+        var nonTimesNewRomanParagraphStyle = new DocDocumentReader.DocCharacterFormatting
+        {
+            FontEastAsiaIndex = 0
+        };
+        var majorityEastAsiaDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityFontGrpprl(1),
+            defaultFonts: defaults);
+        var majorityEastAsiaResolved = DocDocumentReader.ResolveCharacterFormatting(
+            nonTimesNewRomanParagraphStyle,
+            majorityEastAsiaDirect,
+            styles,
+            defaults,
+            fonts);
+
+        Assert(
+            majorityEastAsiaResolved.FontEastAsiaIndex == 0,
+            "DOC sprmCMajority должен сбрасывать East Asia font, если underlying font не Times New Roman.");
+
+        var majorityDefaultFontsDirect = DocDocumentReader.ReadCharacterGrpprl(
+            new byte[] { 0x4F, 0x4A, 0x00, 0x00, 0x47, 0xCA, 0x00 },
+            defaultFonts: defaults);
+        var majorityDefaultFontsResolved = DocDocumentReader.ResolveCharacterFormatting(
+            fontParagraphStyle,
+            majorityDefaultFontsDirect,
+            styles,
+            defaults,
+            fonts);
+
+        Assert(
+            majorityDefaultFontsResolved.FontAsciiIndex == 3 &&
+            majorityDefaultFontsResolved.FontEastAsiaIndex == 2 &&
+            majorityDefaultFontsResolved.FontOtherIndex == 1 &&
+            majorityDefaultFontsResolved.FontBiIndex == 2,
+            "DOC sprmCMajority должен использовать STSHI font defaults для отсутствующих comparison controls.");
+
+        var majorityFontAfterDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityFontGrpprl(0, appendAsciiAfterMajority: true),
+            defaultFonts: defaults);
+        var majorityFontAfterDirectResolved = DocDocumentReader.ResolveCharacterFormatting(
+            fontParagraphStyle,
+            majorityFontAfterDirect,
+            styles,
+            defaults,
+            fonts);
+
+        Assert(
+            majorityFontAfterDirectResolved.FontAsciiIndex == 2 &&
+            majorityFontAfterDirectResolved.FontEastAsiaIndex == 0 &&
+            majorityFontAfterDirectResolved.FontOtherIndex == 1 &&
+            majorityFontAfterDirectResolved.FontBiIndex == 2,
+            "DOC direct font SPRM после sprmCMajority должен сохранять более позднее значение.");
+
+        var biFontParagraphStyle = new DocDocumentReader.DocCharacterFormatting
+        {
+            FontSizePoints = 10,
+            BiFontSizePoints = 16
+        };
+        var biCharacterStyle = characterStyle with
+        {
+            CharacterFormatting = new DocDocumentReader.DocCharacterFormatting
+            {
+                BiFontSizePoints = 18
+            }
+        };
+        var biCharacterStyleDirect = DocDocumentReader.ReadCharacterGrpprl(
+            new byte[] { 0x30, 0x4A, 0x05, 0x00 });
+        var biCharacterStyleResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            biCharacterStyleDirect,
+            new Dictionary<ushort, DocDocumentReader.DocStyle>
+            {
+                [5] = biCharacterStyle
+            });
+
+        Assert(
+            biCharacterStyleResolved.BiFontSizePoints == 18,
+            "DOC Bi font size должен наследоваться через character style.");
+
+        var majorityBiFontDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityBiFontSizeGrpprl(24, 24));
+        var majorityBiFontResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            majorityBiFontDirect,
+            styles);
+
+        Assert(
+            majorityBiFontDirect.BiFontSizePoints == 12 &&
+            majorityBiFontResolved.FontSizePoints == 10 &&
+            majorityBiFontResolved.BiFontSizePoints == 16,
+            "DOC sprmCMajority должен сбрасывать совпавший sprmCHpsBi к paragraph-style Bi font size без влияния на обычный размер.");
+
+        var majorityBiFontMismatch = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityBiFontSizeGrpprl(24, 26));
+        var majorityBiFontMismatchResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            majorityBiFontMismatch,
+            styles);
+
+        Assert(
+            majorityBiFontMismatchResolved.BiFontSizePoints == 12,
+            "DOC sprmCMajority должен сохранять sprmCHpsBi, если comparison size отличается.");
+
+        var majorityBiFontWithoutCriteria = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityBiFontSizeGrpprl(24, null));
+        var majorityBiFontWithoutCriteriaResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            majorityBiFontWithoutCriteria,
+            styles,
+            text: "\u0E01");
+
+        Assert(
+            majorityBiFontWithoutCriteriaResolved.BiFontSizePoints == 12,
+            "DOC sprmCMajority должен сохранять Bi size, не совпадающий с Unicode default, даже без cs hint.");
+
+        var majorityBiFontWithoutText = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityBiDefaultGrpprl(28));
+        var majorityBiFontWithoutTextResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            majorityBiFontWithoutText,
+            styles);
+
+        Assert(
+            majorityBiFontWithoutTextResolved.BiFontSizePoints == 14,
+            "DOC sprmCMajority не должен выводить Unicode-subrange default без text context.");
+
+        var majorityBiFontMultipleText = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityBiDefaultGrpprl(28));
+        var majorityBiFontMultipleTextResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            majorityBiFontMultipleText,
+            styles,
+            text: "\u0E01\u0E02");
+
+        Assert(
+            majorityBiFontMultipleTextResolved.BiFontSizePoints == 14,
+            "DOC sprmCMajority не должен выводить Unicode-subrange default для multi-code-unit text context.");
+
+        var biDefaultCases = new[]
+        {
+            (Text: "\u0E01", HalfPoints: (ushort)28, Name: "Thai"),
+            (Text: "\u1820", HalfPoints: (ushort)28, Name: "Mongolian"),
+            (Text: "\u0985", HalfPoints: (ushort)28, Name: "Bangla"),
+            (Text: "\u0F40", HalfPoints: (ushort)32, Name: "Tibetan"),
+            (Text: "\u0905", HalfPoints: (ushort)20, Name: "Devanagari"),
+            (Text: "\u1780", HalfPoints: (ushort)36, Name: "Khmer"),
+            (Text: "\u19E0", HalfPoints: (ushort)36, Name: "Khmer Symbols"),
+            (Text: "A", HalfPoints: (ushort)24, Name: "other Unicode subranges"),
+            (Text: "\U0001F600", HalfPoints: (ushort)24, Name: "supplementary Unicode subranges")
+        };
+
+        foreach (var testCase in biDefaultCases)
+        {
+            foreach (var includeCsHint in new[] { false, true })
+            {
+                var biDefaultCaseDirect = DocDocumentReader.ReadCharacterGrpprl(
+                    BuildMajorityBiDefaultGrpprl(
+                        testCase.HalfPoints,
+                        includeCsHint));
+                var biDefaultCaseResolved = DocDocumentReader.ResolveCharacterFormatting(
+                    biFontParagraphStyle,
+                    biDefaultCaseDirect,
+                    styles,
+                    text: testCase.Text);
+
+                Assert(
+                    biDefaultCaseResolved.BiFontSizePoints == 16,
+                    $"DOC sprmCMajority должен использовать default sprmCHpsBi для {testCase.Name} независимо от cs hint.");
+            }
+        }
+
+        var majorityBiFontAfterDirect = DocDocumentReader.ReadCharacterGrpprl(
+            BuildMajorityBiFontSizeGrpprl(24, 24, 36));
+        var majorityBiFontAfterDirectResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            majorityBiFontAfterDirect,
+            styles);
+
+        Assert(
+            majorityBiFontAfterDirectResolved.BiFontSizePoints == 18,
+            "DOC прямой sprmCHpsBi после sprmCMajority должен сохранять более позднее значение.");
+
+        var biFontPlainReset = DocDocumentReader.ReadCharacterGrpprl(
+            new byte[] { 0x61, 0x4A, 0x18, 0x00, 0x33, 0x2A, 0x00 });
+        var biFontPlainResetResolved = DocDocumentReader.ResolveCharacterFormatting(
+            biFontParagraphStyle,
+            biFontPlainReset,
+            styles);
+
+        Assert(
+            biFontPlainReset.BiFontSizePoints == null &&
+            biFontPlainResetResolved.BiFontSizePoints == 16,
+            "DOC sprmCPlain должен возвращать sprmCHpsBi к paragraph-style Bi font size.");
+
+        var biFontMaximum = DocDocumentReader.ReadCharacterGrpprl(
+            new byte[] { 0x61, 0x4A, 0xCC, 0x0C });
+
+        Assert(
+            biFontMaximum.BiFontSizePoints == 1638,
+            "DOC sprmCHpsBi должен сохранять верхнюю границу 3276 half-points.");
+
+        var invalidBiFontSizeRejected = false;
+        try
+        {
+            _ = DocDocumentReader.ReadCharacterGrpprl(
+                new byte[] { 0x61, 0x4A, 0xCD, 0x0C });
+        }
+        catch (InvalidDataException)
+        {
+            invalidBiFontSizeRejected = true;
+        }
+
+        Assert(
+            invalidBiFontSizeRejected,
+            "DOC sprmCHpsBi должен отклонять размер за пределами 3276 half-points.");
+
+        var fontSlotsPlainReset = DocDocumentReader.ReadCharacterGrpprl(
+            new byte[]
+            {
+                0x4F, 0x4A, 0x00, 0x00,
+                0x50, 0x4A, 0x01, 0x00,
+                0x51, 0x4A, 0x02, 0x00,
+                0x5E, 0x4A, 0x03, 0x00,
+                0x33, 0x2A, 0x00
+            });
+
+        Assert(
+            fontSlotsPlainReset.FontAsciiIndex == null &&
+            fontSlotsPlainReset.FontEastAsiaIndex == null &&
+            fontSlotsPlainReset.FontOtherIndex == null &&
+            fontSlotsPlainReset.FontBiIndex == null,
+            "DOC sprmCPlain должен сбрасывать все четыре font slots.");
+
         var symbolFormatting = DocDocumentReader.ReadCharacterGrpprl(
             new byte[]
             {
@@ -7094,6 +7709,662 @@ internal static partial class Program
         catch (InvalidDataException)
         {
         }
+    }
+
+    private static void TestDocTableStyle()
+    {
+        static byte[] CreateTableStyleRecord(
+            ushort styleIndex,
+            ushort baseStyleIndex,
+            ushort nextStyleIndex,
+            string name,
+            byte[] tapx,
+            byte[] papx,
+            byte[] chpx)
+        {
+            var header = new byte[10];
+            BinaryPrimitives.WriteUInt16LittleEndian(
+                header.AsSpan(0, 2),
+                0);
+            BinaryPrimitives.WriteUInt16LittleEndian(
+                header.AsSpan(2, 2),
+                checked((ushort)(((baseStyleIndex & 0x0FFF) << 4) | 3)));
+            BinaryPrimitives.WriteUInt16LittleEndian(
+                header.AsSpan(4, 2),
+                checked((ushort)(((nextStyleIndex & 0x0FFF) << 4) | 3)));
+
+            var bytes = new List<byte>(header);
+            var nameBytes = Encoding.Unicode.GetBytes(name);
+            bytes.AddRange(BitConverter.GetBytes(checked((ushort)name.Length)));
+            bytes.AddRange(nameBytes);
+            bytes.AddRange(new byte[2]);
+
+            static void AppendUpx(
+                List<byte> destination,
+                byte[] value)
+            {
+                if ((destination.Count & 1) != 0)
+                {
+                    destination.Add(0);
+                }
+
+                destination.AddRange(BitConverter.GetBytes(checked((ushort)value.Length)));
+                destination.AddRange(value);
+
+                if ((destination.Count & 1) != 0)
+                {
+                    destination.Add(0);
+                }
+            }
+
+            AppendUpx(bytes, tapx);
+            AppendUpx(bytes, papx);
+            AppendUpx(bytes, chpx);
+            return bytes.ToArray();
+        }
+
+        var parentRecord = CreateTableStyleRecord(
+            12,
+            0x0FFF,
+            0x0FFF,
+            "Parent",
+            [
+                0x8A, 0x54, 0x01, 0x00,
+                0x66, 0x34, 0x01,
+                0x0A, 0x74, 0xFF, 0xFF, 0xE0, 0x01,
+                0x88, 0x34, 0x02,
+                0x89, 0x34, 0x03
+            ],
+            [
+                0x0C, 0x00,
+                0x03, 0x24, 0x01,
+                0x66, 0xC6, 0x05, 0x01, 0x00,
+                0x03, 0x24, 0x02
+            ],
+            [
+                0x36, 0x08, 0x01,
+                0x85, 0xCA, 0x05, 0x04, 0x00,
+                0x36, 0x08, 0x00
+            ]);
+        var childRecord = CreateTableStyleRecord(
+            13,
+            12,
+            12,
+            "Derived",
+            [
+                0x66, 0x34, 0x00
+            ],
+            [],
+            [
+                0x36, 0x08, 0x00
+            ]);
+        var conditionalCellRecord = CreateTableStyleRecord(
+            15,
+            0x0FFF,
+            0x0FFF,
+            "Conditional cells",
+            [
+                0x87, 0xD6, 0x0A,
+                0xFF, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0xFF, 0x00,
+                0x01, 0x00,
+                0x7C, 0x34, 0x02,
+                0x7D, 0x34, 0x01,
+                0x6A, 0xD6, 0x0D, 0x01, 0x00,
+                0x7F, 0xD4, 0x08, 0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x00, 0x00
+            ],
+            [],
+            []);
+
+        var parent = DocDocumentReader.ReadStyleDefinition(
+            12,
+            parentRecord,
+            10);
+        var child = DocDocumentReader.ReadStyleDefinition(
+            13,
+            childRecord,
+            10);
+
+        Assert(
+            parent.Kind == 3 &&
+            parent.TableFormatting?.TableAlignment == DocumentTableAlignment.Center &&
+            parent.TableFormatting.TablePreventPageSplit == true &&
+            parent.TableFormatting.TableLook?.HeaderRows == true &&
+            parent.TableFormatting.TableLook.LastRow == true &&
+            parent.TableFormatting.TableLook.HeaderColumns == true &&
+            parent.TableFormatting.TableLook.LastColumn == true &&
+            parent.TableFormatting.TableLook.AutoFormatIndex == -1 &&
+            parent.TableFormatting.TableHorizontalBandSize == 2 &&
+            parent.TableFormatting.TableVerticalBandSize == 3 &&
+            parent.ParagraphFormatting.Alignment == DocumentParagraphAlignment.Center &&
+            parent.CharacterFormatting.Italic == true &&
+            parent.ConditionalFormatting?.Count == 2 &&
+            parent.ConditionalFormatting[0].Condition == DocumentTableStyleCondition.FirstRow &&
+            parent.ConditionalFormatting[0].ParagraphFormatting?.Alignment == DocumentParagraphAlignment.Right &&
+            parent.ConditionalFormatting[1].Condition == DocumentTableStyleCondition.FirstColumn &&
+            parent.ConditionalFormatting[1].CharacterFormatting?.Italic == false,
+            "DOC table style должен читать TAPX, PAPX, CHPX и conditional CNF groups.");
+        Assert(
+            child.BaseStyleIndex == 12 &&
+            child.NextStyleIndex == 12,
+            "DOC table style должен сохранять basedOn и next style indices.");
+
+        var conditionalCellStyle = DocDocumentReader.ReadStyleDefinition(
+            15,
+            conditionalCellRecord,
+            10);
+        var conditionalCellFormatting =
+            conditionalCellStyle.TableFormatting?.TableStyleCellFormatting;
+        var conditionalCellBorder =
+            conditionalCellStyle.ConditionalFormatting?.Single().CellFormatting?.BorderTop;
+
+        Assert(
+            conditionalCellFormatting?.Shading?.Resolved?.ForegroundColor == "#FF0000" &&
+            conditionalCellFormatting.Shading.Resolved.Pattern == 1 &&
+            conditionalCellFormatting.VerticalAlignment == DocumentTableCellVerticalAlignment.Bottom &&
+            conditionalCellFormatting.VerticalAlignmentRaw == 2 &&
+            conditionalCellFormatting.NoWrap &&
+            conditionalCellBorder?.Resolved?.WidthPoints == 1 &&
+            conditionalCellBorder.Resolved.Type == 1 &&
+            conditionalCellBorder.Resolved.Color == "#000000",
+            "DOC TAPX должен читать cell shading/no-wrap/vertical alignment, а TCnf — разрешённые cell borders.");
+
+        var invalidConditionalShadingRecord = CreateTableStyleRecord(
+            16,
+            0x0FFF,
+            0x0FFF,
+            "Invalid conditional shading",
+            [
+                0x6A, 0xD6, 0x0F, 0x01, 0x00,
+                0x87, 0xD6, 0x0A,
+                0xFF, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0xFF, 0x00,
+                0x01, 0x00
+            ],
+            [],
+            []);
+        var invalidConditionalShadingRejected = false;
+        try
+        {
+            _ = DocDocumentReader.ReadStyleDefinition(
+                16,
+                invalidConditionalShadingRecord,
+                10);
+        }
+        catch (InvalidDataException)
+        {
+            invalidConditionalShadingRejected = true;
+        }
+
+        Assert(
+            invalidConditionalShadingRejected,
+            "DOC sprmTCnf должен отклонять TCellShdStyle, запрещённый внутри CNFOperand.");
+
+        var conditionalCellDefinition = DocDocumentReader.CreateDocumentTableStyles(
+            new Dictionary<ushort, DocDocumentReader.DocStyle>
+            {
+                [15] = conditionalCellStyle
+            }).Single();
+
+        Assert(
+            conditionalCellDefinition.CellFormatting?.Shading?.Resolved?.ForegroundColor == "#FF0000" &&
+            conditionalCellDefinition.CellFormatting.VerticalAlignmentRaw == 2 &&
+            conditionalCellDefinition.CellFormatting.NoWrap &&
+            conditionalCellDefinition.ConditionalFormatting.Single().CellFormatting?.BorderTop?.Resolved?.Type == 1,
+            "DOC DocumentModel должен сохранять базовые и условные cell properties table style.");
+
+        var conditionalCellHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = string.Empty,
+                TableStyles = [conditionalCellDefinition],
+                Blocks =
+                [
+                    new DocumentTable
+                    {
+                        StyleHandle = 15,
+                        TableStyles = [conditionalCellDefinition],
+                        Look = new DocumentTableLook(
+                            Border: false,
+                            Shading: false,
+                            Font: false,
+                            Color: false,
+                            BestFit: false,
+                            HeaderRows: true,
+                            LastRow: false,
+                            HeaderColumns: false,
+                            LastColumn: false,
+                            NoRowBand: true,
+                            NoColumnBand: true),
+                        Rows =
+                        [
+                            new DocumentTableRow
+                            {
+                                TableStyleHandle = 15,
+                                Cells =
+                                [
+                                    new DocumentTableCell
+                                    {
+                                        Inlines =
+                                        [
+                                            new DocumentInline
+                                            {
+                                                Text = "Conditional cell"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            conditionalCellHtml,
+            "class=\"doc-table-style-cell doc-table-style-15 doc-table-style-condition-first-row\"",
+            "DOC conditional table-style cell class");
+        AssertContains(
+            conditionalCellHtml,
+            ".flow-table :is(td,th).doc-table-style-cell.doc-table-style-15{background-color:#FF0000;vertical-align:bottom;white-space:nowrap;}",
+            "DOC base table-style cell shading/vertical alignment/no-wrap CSS");
+        AssertContains(
+            conditionalCellHtml,
+            ".flow-table :is(td,th).doc-table-style-cell.doc-table-style-15.doc-table-style-condition-first-row{border-top:1pt solid #000000;}",
+            "DOC conditional table-style cell border CSS");
+
+        var rawStyles = new Dictionary<ushort, DocDocumentReader.DocStyle>
+        {
+            [12] = parent,
+            [13] = child
+        };
+        var resolvedStyles = new Dictionary<ushort, DocDocumentReader.DocStyle>();
+        var resolvedChild = DocDocumentReader.ResolveStyle(
+            13,
+            rawStyles,
+            resolvedStyles,
+            new HashSet<ushort>());
+
+        Assert(
+            resolvedChild.TableFormatting?.TableAlignment == DocumentTableAlignment.Center &&
+            resolvedChild.TableFormatting.TablePreventPageSplit == false &&
+            resolvedChild.ParagraphFormatting.Alignment == DocumentParagraphAlignment.Center &&
+            resolvedChild.CharacterFormatting.Italic == false &&
+            resolvedChild.ConditionalFormatting?.Count == 2 &&
+            resolvedChild.ConditionalFormatting[0].Condition == DocumentTableStyleCondition.FirstRow &&
+            resolvedChild.ConditionalFormatting[1].Condition == DocumentTableStyleCondition.FirstColumn,
+            "DOC table style basedOn cascade должен наследовать обычные и conditional UPX groups.");
+
+        var paragraphFormatting = new DocDocumentReader.DocParagraphFormatting();
+        DocDocumentReader.ReadParagraphGrpprl(
+            new byte[]
+            {
+                0x3A, 0x56, 0x0D, 0x00
+            },
+            paragraphFormatting);
+
+        Assert(
+            paragraphFormatting.TableStyleIndex == 13,
+            "DOC sprmTIstd должен сохранять table style index в row PAPX.");
+
+        var directRowFormatting = new DocDocumentReader.DocParagraphFormatting
+        {
+            TableStyleIndex = 13,
+            TableAlignment = DocumentTableAlignment.Right,
+            TablePreventPageSplit = true
+        };
+        var resolvedRowFormatting = DocDocumentReader.ResolveTableRowFormatting(
+            directRowFormatting,
+            resolvedStyles,
+            out var appliedStyleHandle);
+
+        Assert(
+            appliedStyleHandle == 13 &&
+            resolvedRowFormatting?.TableAlignment == DocumentTableAlignment.Right &&
+            resolvedRowFormatting.TablePreventPageSplit == true,
+            "DOC direct table row formatting должен переопределять TAPX style properties.");
+
+        var tableStyles = DocDocumentReader.CreateDocumentTableStyles(resolvedStyles);
+        var childDefinition = tableStyles.Single(style => style.Handle == 13);
+
+        Assert(
+            tableStyles.Count == 2 &&
+            childDefinition.Name == "Derived" &&
+            childDefinition.BasedOnHandle == 12 &&
+            childDefinition.NextHandle == 12 &&
+            childDefinition.RowFormatting?.Alignment == DocumentTableAlignment.Center &&
+            childDefinition.RowFormatting.PreventPageSplit == false &&
+            childDefinition.RowFormatting.Look?.HeaderRows == true &&
+            childDefinition.RowFormatting.HorizontalBandSize == 2 &&
+            childDefinition.RowFormatting.VerticalBandSize == 3 &&
+            childDefinition.ParagraphFormatting?.Alignment == DocumentParagraphAlignment.Center &&
+            childDefinition.CharacterFormatting?.Italic == false &&
+            tableStyles.Single(style => style.Handle == 12).ConditionalFormatting.Count == 2 &&
+            tableStyles.Single(style => style.Handle == 12).ConditionalFormatting[0].ParagraphFormatting?.Alignment == DocumentParagraphAlignment.Right &&
+            tableStyles.Single(style => style.Handle == 12).ConditionalFormatting[1].CharacterFormatting?.Italic == false,
+            "DOC DocumentModel table style catalog должен сохранять обычные и conditional properties.");
+
+        var invalidConditionRecord = CreateTableStyleRecord(
+            14,
+            0x0FFF,
+            0x0FFF,
+            "Invalid condition",
+            [],
+            [
+                0x0E, 0x00,
+                0x66, 0xC6, 0x05, 0x00, 0x20,
+                0x03, 0x24, 0x01
+            ],
+            []);
+        var invalidConditionRejected = false;
+        try
+        {
+            _ = DocDocumentReader.ReadStyleDefinition(
+                14,
+                invalidConditionRecord,
+                10);
+        }
+        catch (InvalidDataException)
+        {
+            invalidConditionRejected = true;
+        }
+
+        Assert(
+            invalidConditionRejected,
+            "DOC CNFOperand должен отклонять condition code вне спецификации.");
+
+        var html = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = string.Empty,
+                Blocks =
+                [
+                    new DocumentTable
+                    {
+                        StyleHandle = 13,
+                        Rows =
+                        [
+                            new DocumentTableRow
+                            {
+                                TableStyleHandle = 13,
+                                Cells =
+                                [
+                                    new DocumentTableCell
+                                    {
+                                        Inlines =
+                                        [
+                                            new DocumentInline
+                                            {
+                                                Text = "Styled cell"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            html,
+            "data-table-style-handle=\"13\"",
+            "DOC table style handle HTML metadata");
+        AssertContains(
+            html,
+            "data-row-table-style-handle=\"13\"",
+            "DOC row table style handle HTML metadata");
+
+        var invalidHorizontalBandRejected = false;
+        try
+        {
+            DocDocumentReader.ReadParagraphGrpprl(
+                new byte[]
+                {
+                    0x88, 0x34, 0x04
+                },
+                new DocDocumentReader.DocParagraphFormatting());
+        }
+        catch (InvalidDataException)
+        {
+            invalidHorizontalBandRejected = true;
+        }
+
+        Assert(
+            invalidHorizontalBandRejected,
+            "DOC sprmTCHorzBands должен отклонять размер полосы за диапазоном 1–3.");
+
+        var renderStyle = new DocumentTableStyleDefinition
+        {
+            Handle = 13,
+            Name = "Rendered",
+            RowDefinition = true,
+            ParagraphFormatting = new DocumentTableStyleParagraphFormatting
+            {
+                Alignment = DocumentParagraphAlignment.Left
+            },
+            CharacterFormatting = new DocumentTableStyleCharacterFormatting
+            {
+                Bold = false
+            },
+            ConditionalFormatting =
+            [
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.NorthWestCell,
+                    CharacterFormatting = new DocumentTableStyleCharacterFormatting
+                    {
+                        Underline = true
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.EvenColumnBand,
+                    CharacterFormatting = new DocumentTableStyleCharacterFormatting
+                    {
+                        Bold = true
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.OddColumnBand,
+                    CharacterFormatting = new DocumentTableStyleCharacterFormatting
+                    {
+                        Italic = true
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.OddRowBand,
+                    ParagraphFormatting = new DocumentTableStyleParagraphFormatting
+                    {
+                        Alignment = DocumentParagraphAlignment.Center
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.FirstColumn,
+                    CharacterFormatting = new DocumentTableStyleCharacterFormatting
+                    {
+                        Italic = false
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.FirstRow,
+                    ParagraphFormatting = new DocumentTableStyleParagraphFormatting
+                    {
+                        Alignment = DocumentParagraphAlignment.Right
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.NorthEastCell,
+                    CharacterFormatting = new DocumentTableStyleCharacterFormatting
+                    {
+                        Underline = true
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.SouthWestCell,
+                    CharacterFormatting = new DocumentTableStyleCharacterFormatting
+                    {
+                        Strikethrough = true
+                    }
+                },
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.SouthEastCell,
+                    CharacterFormatting = new DocumentTableStyleCharacterFormatting
+                    {
+                        Underline = true
+                    }
+                }
+            ]
+        };
+
+        static DocumentTableCell CreateStyledCell(
+            string value,
+            int columnSpan = 1)
+        {
+            return new DocumentTableCell
+            {
+                Inlines =
+                [
+                    new DocumentInline
+                    {
+                        Text = value
+                    }
+                ],
+                ColumnSpan = columnSpan
+            };
+        }
+
+        var renderedTable = new DocumentTable
+        {
+            StyleHandle = 13,
+            TableStyles = [renderStyle],
+            Look = new DocumentTableLook(
+                Border: false,
+                Shading: false,
+                Font: false,
+                Color: false,
+                BestFit: false,
+                HeaderRows: true,
+                LastRow: true,
+                HeaderColumns: true,
+                LastColumn: true,
+                NoRowBand: false,
+                NoColumnBand: false,
+                AutoFormatIndex: -1),
+            HorizontalBandSize = 1,
+            VerticalBandSize = 1,
+            Rows =
+            [
+                new DocumentTableRow
+                {
+                    TableStyleHandle = 13,
+                    Cells =
+                    [
+                        CreateStyledCell("Top left", 2),
+                        CreateStyledCell("Top right")
+                    ]
+                },
+                new DocumentTableRow
+                {
+                    TableStyleHandle = 13,
+                    Cells =
+                    [
+                        CreateStyledCell("Middle left"),
+                        CreateStyledCell("Middle center"),
+                        CreateStyledCell("Middle right")
+                    ]
+                },
+                new DocumentTableRow
+                {
+                    TableStyleHandle = 13,
+                    Cells =
+                    [
+                        CreateStyledCell("Bottom left"),
+                        CreateStyledCell("Bottom center"),
+                        CreateStyledCell("Bottom right")
+                    ]
+                }
+            ]
+        };
+
+        var renderedHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = string.Empty,
+                Blocks = [renderedTable],
+                TableStyles = [renderStyle]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            renderedHtml,
+            "data-table-look-auto-format-index=\"-1\"",
+            "DOC TLP predefined auto-format index HTML metadata");
+        AssertContains(
+            renderedHtml,
+            "doc-table-style-condition-north-west-cell",
+            "DOC table style northwest cell condition");
+        AssertContains(
+            renderedHtml,
+            "doc-table-style-condition-north-east-cell",
+            "DOC table style northeast cell condition");
+        AssertContains(
+            renderedHtml,
+            "doc-table-style-condition-south-west-cell",
+            "DOC table style southwest cell condition");
+        AssertContains(
+            renderedHtml,
+            "doc-table-style-condition-south-east-cell",
+            "DOC table style southeast cell condition");
+        AssertContains(
+            renderedHtml,
+            "doc-table-style-condition-odd-row-band",
+            "DOC table style horizontal band condition");
+        AssertContains(
+            renderedHtml,
+            "doc-table-style-condition-odd-column-band",
+            "DOC table style vertical odd band condition");
+        AssertContains(
+            renderedHtml,
+            "doc-table-style-condition-even-column-band",
+            "DOC table style vertical even band condition");
+        AssertContains(
+            renderedHtml,
+            ".doc-table-style-content.doc-table-style-13.doc-table-style-condition-odd-row-band > :is(p,h1,h2,h3,h4,h5,h6,pre)",
+            "DOC table style conditional paragraph CSS");
+        AssertContains(
+            renderedHtml,
+            ".doc-table-style-content.doc-table-style-13.doc-table-style-condition-even-column-band{font-weight:bold;}",
+            "DOC table style conditional character CSS");
+
+        var horizontalBandCssIndex = renderedHtml.IndexOf(
+            ".doc-table-style-content.doc-table-style-13.doc-table-style-condition-odd-row-band",
+            StringComparison.Ordinal);
+        var verticalBandCssIndex = renderedHtml.IndexOf(
+            ".doc-table-style-content.doc-table-style-13.doc-table-style-condition-odd-column-band",
+            StringComparison.Ordinal);
+        var firstColumnCssIndex = renderedHtml.IndexOf(
+            ".doc-table-style-content.doc-table-style-13.doc-table-style-condition-first-column",
+            StringComparison.Ordinal);
+        var firstRowCssIndex = renderedHtml.IndexOf(
+            ".doc-table-style-content.doc-table-style-13.doc-table-style-condition-first-row",
+            StringComparison.Ordinal);
+
+        Assert(
+            horizontalBandCssIndex >= 0 &&
+            verticalBandCssIndex > horizontalBandCssIndex &&
+            firstColumnCssIndex > verticalBandCssIndex &&
+            firstRowCssIndex > firstColumnCssIndex,
+            "DOC table style CSS должен сохранять порядок применения CNFC groups.");
     }
 
     private static void TestDocTableDefinition()
@@ -24518,14 +25789,26 @@ internal static partial class Program
         };
     }
 
+    /// <summary>
+    /// Проверяет HTML-фрагмент после нормализации окончаний строк Windows и Unix.
+    /// </summary>
     private static void AssertContains(
         string actual,
         string expected,
         string context)
     {
+        var normalizedActual = actual.Replace(
+            "\r\n",
+            "\n",
+            StringComparison.Ordinal);
+        var normalizedExpected = expected.Replace(
+            "\r\n",
+            "\n",
+            StringComparison.Ordinal);
+
         Assert(
-            actual.Contains(
-                expected,
+            normalizedActual.Contains(
+                normalizedExpected,
                 StringComparison.Ordinal),
             $"{context}: ожидалась строка \"{expected}\".");
     }
