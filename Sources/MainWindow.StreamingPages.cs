@@ -75,7 +75,9 @@ public partial class MainWindow
                     .ToArray();
                 var renderStopwatch = System.Diagnostics.Stopwatch.StartNew();
                 var html = await Task.Run(
-                    () => DocumentHtmlRenderer.RenderBlocks(batch),
+                    () => DocumentHtmlRenderer.RenderBlocks(
+                        batch,
+                        settings_.ReadingTypography),
                     cancellationToken);
                 renderStopwatch.Stop();
 
@@ -151,7 +153,8 @@ public partial class MainWindow
 
             await File.AppendAllTextAsync(
                 GetReaderHtmlPath(),
-                DocumentHtmlRenderer.RenderDocumentEnd(),
+                DocumentHtmlRenderer.RenderDocumentEnd(
+                    settings_.ReadingTypography),
                 new UTF8Encoding(
                     encoderShouldEmitUTF8Identifier: false),
                 cancellationToken);

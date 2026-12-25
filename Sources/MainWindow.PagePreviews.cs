@@ -17,7 +17,7 @@ using Book.Documents;
 namespace MYBOOK;
 
 /// <summary>
-/// Планирует миниатюры фиксированных страниц в виртуализированной панели навигации.
+/// Планирует миниатюры фиксированных страниц и рассчитанных DOCX-страниц в панели навигации.
 /// Сохраняет PNG-кэш, загружает кэш для видимых страниц и двух соседних элементов,
 /// а новые миниатюры создаёт после 500 мс непрерывной видимости страницы.
 /// </summary>
@@ -26,6 +26,8 @@ public partial class MainWindow
     private readonly Dictionary<PagePreviewItem, CancellationTokenSource> pendingPagePreviewRenders_ = [];
     private readonly HashSet<PagePreviewItem> desiredPagePreviews_ = [];
     private readonly Dictionary<PagePreviewItem, DispatcherTimer> pagePreviewVisibilityTimers_ = [];
+    private IReadOnlyList<DocumentFlowPageLayout> flowPageLayouts_ =
+        Array.Empty<DocumentFlowPageLayout>();
     private ScrollViewer? pagePreviewScrollViewer_;
     private bool pagePreviewScrollChangedHandlerAttached_;
 
@@ -398,10 +400,16 @@ public partial class MainWindow
 
         try
         {
-                var bitmap = await Dispatcher.InvokeAsync(
-                () => RenderPagePreview(
-                    item.Page,
-                    token),
+            var bitmap = await Dispatcher.InvokeAsync(
+                () => item.Page != null
+                    ? RenderPagePreview(
+                        item.Page,
+                        token)
+                    : RenderFlowPagePreview(
+                        item.FlowPage
+                        ?? throw new InvalidOperationException(
+                            "Flow-page preview has no layout model."),
+                        token),
                 DispatcherPriority.Background,
                 token);
 
@@ -611,6 +619,168 @@ public partial class MainWindow
         return bitmap;
     }
 
+    /// <summary>
+    /// Рисует миниатюру потоковой страницы по рассчитанной геометрии элементов,
+    /// сохраняя расположение строк текста, табличных строк и изображений.
+    /// </summary>
+    private static BitmapSource RenderFlowPagePreview(
+        DocumentFlowPageLayout page,
+        CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        const int targetWidth = 150;
+        const int maximumHeight = 210;
+        const double pagePadding = 1;
+
+        var pageWidth = Math.Max(1, page.WidthPoints);
+        var pageHeight = Math.Max(1, page.HeightPoints);
+        var targetHeight = Math.Clamp(
+            (int)Math.Round(
+                targetWidth * pageHeight / pageWidth),
+            1,
+            maximumHeight);
+        var scale = Math.Min(
+            (targetWidth - pagePadding * 2) / pageWidth,
+            (targetHeight - pagePadding * 2) / pageHeight);
+        var offsetX = (targetWidth - pageWidth * scale) / 2;
+        var offsetY = (targetHeight - pageHeight * scale) / 2;
+
+        var visual = new DrawingVisual();
+        using (var drawing = visual.RenderOpen())
+        {
+            drawing.DrawRectangle(
+                Brushes.White,
+                new Pen(Brushes.LightGray, 1),
+                new Rect(0, 0, targetWidth, targetHeight));
+
+            drawing.PushTransform(
+                new MatrixTransform(
+                    scale,
+                    0,
+                    0,
+                    scale,
+                    offsetX,
+                    offsetY));
+
+            foreach (var element in page.Elements)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var bounds = new Rect(
+                    element.XPoints,
+                    element.YPoints,
+                    Math.Max(0.5, element.WidthPoints),
+                    Math.Max(0.5, element.HeightPoints));
+
+                if (element.IsImage)
+                {
+                    drawing.DrawRectangle(
+                        Brushes.Gainsboro,
+                        new Pen(Brushes.DarkGray, 0.8 / scale),
+                        bounds);
+                    continue;
+                }
+
+                if (element.IsTableRow)
+                {
+                    drawing.DrawRectangle(
+                        null,
+                        new Pen(Brushes.DarkGray, 0.65 / scale),
+                        bounds);
+                }
+
+                var lineY = element.YPoints;
+                for (var index = 0;
+                     index < element.LineWidths.Count;
+                     index++)
+                {
+                    var lineHeight = index < element.LineHeights.Count
+                        ? element.LineHeights[index]
+                        : 4;
+                    var lineWidth = Math.Min(
+                        element.WidthPoints,
+                        Math.Max(
+                            1,
+                            element.LineWidths[index]));
+                    var lineText = index < element.Lines.Count
+                        ? element.Lines[index]
+                        : string.Empty;
+                    var lineX = element.XPoints +
+                        (element.IsTableRow ? 3 : 0);
+                    if (!element.IsTableRow)
+                    {
+                        lineX += element.Alignment switch
+                        {
+                            DocumentParagraphAlignment.Center =>
+                                Math.Max(0, (element.WidthPoints - lineWidth) / 2),
+                            DocumentParagraphAlignment.Right =>
+                                Math.Max(0, element.WidthPoints - lineWidth),
+                            _ => 0
+                        };
+                    }
+
+                    if (lineText.Length > 0)
+                    {
+                        var formattedLine = new FormattedText(
+                            lineText,
+                            CultureInfo.CurrentCulture,
+                            FlowDirection.LeftToRight,
+                            new Typeface(
+                                new FontFamily("Times New Roman"),
+                                FontStyles.Normal,
+                                FontWeights.Normal,
+                                FontStretches.Normal),
+                            12 / (72.0 / 96.0),
+                            Brushes.DimGray,
+                            1.0)
+                        {
+                            MaxTextWidth = Math.Max(
+                                1,
+                                lineWidth / (72.0 / 96.0)),
+                            Trimming = TextTrimming.CharacterEllipsis
+                        };
+
+                        drawing.DrawText(
+                            formattedLine,
+                            new Point(
+                                lineX,
+                                lineY));
+                    }
+                    else
+                    {
+                        drawing.DrawRectangle(
+                            new SolidColorBrush(
+                                Color.FromArgb(150, 64, 64, 64)),
+                            null,
+                            new Rect(
+                                element.XPoints + (element.IsTableRow ? 3 : 0),
+                                lineY + Math.Max(0.5, lineHeight * 0.25),
+                                Math.Max(1, lineWidth - (element.IsTableRow ? 6 : 0)),
+                                Math.Max(0.7, Math.Min(2.2, lineHeight * 0.16))));
+                    }
+
+                    lineY += lineHeight;
+                }
+            }
+
+            drawing.Pop();
+        }
+
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var bitmap = new RenderTargetBitmap(
+            targetWidth,
+            targetHeight,
+            96,
+            96,
+            PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+
+        return bitmap;
+    }
+
     private static Point TransformPagePreviewPoint(
         DocumentFixedImageRun image,
         double x,
@@ -768,6 +938,37 @@ public partial class MainWindow
             page.HeightPoints.ToString("R", CultureInfo.InvariantCulture),
             page.ImageRuns.Count,
             page.TextRuns.Count);
+
+        var hash = Convert.ToHexString(
+            SHA256.HashData(
+                Encoding.UTF8.GetBytes(identity)));
+
+        return Path.Combine(
+            Environment.GetFolderPath(
+                Environment.SpecialFolder.LocalApplicationData),
+            "MYBOOK",
+            "PagePreviews",
+            hash + ".png");
+    }
+
+    /// <summary>
+    /// Создаёт путь PNG-кэша потоковой страницы с идентификатором исходного
+    /// DOCX и fingerprint рассчитанной постраничной геометрии.
+    /// </summary>
+    private static string GetPagePreviewCachePath(
+        string documentPath,
+        DocumentFlowPageLayout page)
+    {
+        var fullPath = Path.GetFullPath(documentPath);
+        var documentInfo = new FileInfo(fullPath);
+        var identity = string.Join(
+            "|",
+            "flow-preview-v1",
+            fullPath,
+            documentInfo.Length,
+            documentInfo.LastWriteTimeUtc.Ticks,
+            page.PageNumber,
+            page.Fingerprint);
 
         var hash = Convert.ToHexString(
             SHA256.HashData(

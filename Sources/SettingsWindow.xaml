@@ -340,9 +340,13 @@
                                 <TextBlock x:Name="ReadingFontLabelText"
                                            Margin="0,0,0,6" />
                                 <ComboBox x:Name="ReadingFontComboBox"
-                                          Margin="0,0,0,16"
+                                          Margin="0,0,0,8"
                                           MinHeight="30"
                                           SelectionChanged="ReadingTypography_OnSelectionChanged" />
+                                <CheckBox x:Name="ReadingOverrideSourceFontFamilyCheckBox"
+                                          Margin="0,0,0,16"
+                                          Checked="ReadingTypography_OnChecked"
+                                          Unchecked="ReadingTypography_OnChecked" />
 
                                 <DockPanel Margin="0,0,0,6">
                                     <TextBlock x:Name="ReadingFontSizeLabelText" />
@@ -355,6 +359,149 @@
                                         Maximum="36"
                                         TickFrequency="1"
                                         IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,8" />
+                                <CheckBox x:Name="ReadingOverrideSourceFontSizeCheckBox"
+                                          Margin="0,0,0,8"
+                                          Checked="ReadingTypography_OnChecked"
+                                          Unchecked="ReadingTypography_OnChecked" />
+                                <CheckBox x:Name="ReadingOverrideSourceBoldCheckBox"
+                                          Margin="0,0,8,0"
+                                          Checked="ReadingTypography_OnChecked"
+                                          Unchecked="ReadingTypography_OnChecked" />
+                                <CheckBox x:Name="ReadingOverrideSourceItalicCheckBox"
+                                          Margin="0,0,0,12"
+                                          Checked="ReadingTypography_OnChecked"
+                                          Unchecked="ReadingTypography_OnChecked" />
+
+                                <TextBlock x:Name="ReadingTextColorLabelText"
+                                           Margin="0,0,0,5" />
+                                <TextBox x:Name="ReadingTextColorTextBox"
+                                         Height="30"
+                                         Margin="0,0,0,12"
+                                         LostFocus="ReadingTypography_OnColorLostFocus" />
+
+                                <TextBlock x:Name="ReadingBackgroundColorLabelText"
+                                           Margin="0,0,0,5" />
+                                <TextBox x:Name="ReadingBackgroundColorTextBox"
+                                         Height="30"
+                                         Margin="0,0,0,12"
+                                         LostFocus="ReadingTypography_OnColorLostFocus" />
+                                <TextBlock x:Name="ReadingTargetsLabelText"
+                                           Margin="0,0,0,6" />
+                                <CheckBox x:Name="ReadingApplyOverridesToBodyTextCheckBox"
+                                          Margin="0,0,0,5"
+                                          Checked="ReadingTypography_OnChecked"
+                                          Unchecked="ReadingTypography_OnChecked" />
+                                <CheckBox x:Name="ReadingApplyOverridesToHeadingsCheckBox"
+                                          Margin="0,0,0,5"
+                                          Checked="ReadingTypography_OnChecked"
+                                          Unchecked="ReadingTypography_OnChecked" />
+                                <CheckBox x:Name="ReadingApplyOverridesToNotesAndCaptionsCheckBox"
+                                          Margin="0,0,0,16"
+                                          Checked="ReadingTypography_OnChecked"
+                                          Unchecked="ReadingTypography_OnChecked" />
+
+                                <TextBlock x:Name="ReadingVisualAdjustmentsLabelText"
+                                           Margin="0,0,0,8"
+                                           FontWeight="SemiBold" />
+
+                                <TextBlock x:Name="ReadingTextAdjustmentsLabelText"
+                                           Margin="0,0,0,6" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingTextBrightnessLabelText" />
+                                    <TextBlock x:Name="ReadingTextBrightnessValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingTextBrightnessSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingTextContrastLabelText" />
+                                    <TextBlock x:Name="ReadingTextContrastValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingTextContrastSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingTextSaturationLabelText" />
+                                    <TextBlock x:Name="ReadingTextSaturationValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingTextSaturationSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,12" />
+
+                                <TextBlock x:Name="ReadingBackgroundAdjustmentsLabelText"
+                                           Margin="0,0,0,6" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingBackgroundBrightnessLabelText" />
+                                    <TextBlock x:Name="ReadingBackgroundBrightnessValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingBackgroundBrightnessSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingBackgroundContrastLabelText" />
+                                    <TextBlock x:Name="ReadingBackgroundContrastValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingBackgroundContrastSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingBackgroundSaturationLabelText" />
+                                    <TextBlock x:Name="ReadingBackgroundSaturationValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingBackgroundSaturationSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,12" />
+
+                                <TextBlock x:Name="ReadingImageAdjustmentsLabelText"
+                                           Margin="0,0,0,6" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingImageBrightnessLabelText" />
+                                    <TextBlock x:Name="ReadingImageBrightnessValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingImageBrightnessSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingImageContrastLabelText" />
+                                    <TextBlock x:Name="ReadingImageContrastValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingImageContrastSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
+                                        ValueChanged="ReadingTypography_OnValueChanged"
+                                        Margin="0,0,0,8" />
+                                <DockPanel Margin="0,0,0,4">
+                                    <TextBlock x:Name="ReadingImageSaturationLabelText" />
+                                    <TextBlock x:Name="ReadingImageSaturationValueText"
+                                               DockPanel.Dock="Right" />
+                                </DockPanel>
+                                <Slider x:Name="ReadingImageSaturationSlider"
+                                        Minimum="0" Maximum="200"
+                                        TickFrequency="5" IsSnapToTickEnabled="True"
                                         ValueChanged="ReadingTypography_OnValueChanged"
                                         Margin="0,0,0,16" />
 
@@ -386,7 +533,8 @@
                                         ValueChanged="ReadingTypography_OnValueChanged"
                                         Margin="0,0,0,18" />
 
-                                <Border Padding="14"
+                                <Border x:Name="ReadingPreviewBorder"
+                                        Padding="14"
                                         BorderBrush="{DynamicResource BorderBrush}"
                                         BorderThickness="1"
                                         Background="{DynamicResource BackgroundBrush}">
@@ -412,6 +560,39 @@
                                 </StackPanel>
                             </StackPanel>
                         </ScrollViewer>
+                    </Border>
+                </TabItem>
+                <TabItem x:Name="BehaviorTab">
+                    <Border Padding="18"
+                            Background="{DynamicResource SurfaceBrush}"
+                            BorderBrush="{DynamicResource BorderBrush}"
+                            BorderThickness="1">
+                        <StackPanel>
+                            <TextBlock x:Name="BehaviorDescriptionText"
+                                       Margin="0,0,0,18"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                            <CheckBox x:Name="BehaviorRememberRecentDocumentsCheckBox"
+                                      Margin="0,0,0,14"
+                                      Checked="BehaviorRememberRecentDocuments_OnChanged"
+                                      Unchecked="BehaviorRememberRecentDocuments_OnChanged" />
+                            <CheckBox x:Name="BehaviorOpenLastDocumentOnStartupCheckBox"
+                                      Margin="0,0,0,18" />
+                            <TextBlock x:Name="BehaviorStatusText"
+                                       Margin="0,0,0,12"
+                                       TextWrapping="Wrap"
+                                       Foreground="{DynamicResource MutedTextBrush}" />
+                            <StackPanel Orientation="Horizontal"
+                                        HorizontalAlignment="Right">
+                                <Button x:Name="BehaviorResetButton"
+                                        Margin="0,0,10,0"
+                                        Style="{StaticResource NeoToolBarButtonStyle}"
+                                        Click="BehaviorResetButton_OnClick" />
+                                <Button x:Name="BehaviorApplyButton"
+                                        Style="{StaticResource NeoToolBarButtonStyle}"
+                                        Click="BehaviorApplyButton_OnClick" />
+                            </StackPanel>
+                        </StackPanel>
                     </Border>
                 </TabItem>
             </TabControl>

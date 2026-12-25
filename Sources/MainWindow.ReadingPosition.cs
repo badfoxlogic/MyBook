@@ -85,6 +85,7 @@ public partial class MainWindow
         readingPositionReady_ = false;
         readingDocumentReloadInProgress_ = false;
         readingPositionErrorShown_ = false;
+        RefreshBookmarks();
     }
 
     /// <summary>
@@ -140,6 +141,7 @@ public partial class MainWindow
                 ? e.NavigationId
                 : null;
         readingPositionReady_ = false;
+        RefreshBookmarks();
     }
 
     /// <summary>
@@ -217,16 +219,17 @@ public partial class MainWindow
                         restorePosition.PageNumber.Value,
                         1,
                         fixedPageCount);
-            var initialPageNumber = fixedPageCount == 0
-                ? 1
-                : Math.Clamp(
-                    restorePosition.PageNumber ?? 1,
-                    1,
-                    fixedPageCount);
-
             await RestorePageViewSettingsAsync(
                 restorePosition);
 
+            var flowPageMapScript = flowPageLayouts_.Count > 0
+                ? DocumentReadingPositionScript.CreateSetFlowPageMapScript(
+                    flowPageLayouts_
+                        .Select(page => (
+                            page.FirstBlockIndex,
+                            page.FirstBlockOffsetPoints))
+                        .ToArray())
+                : string.Empty;
             var result =
                 await core.ExecuteScriptAsync(
                     DocumentPageViewScript.CreateInstallScript(
@@ -243,7 +246,8 @@ public partial class MainWindow
                         restorePosition.TextOffset,
                         restorePosition.TextElementPath,
                         restorePosition.TextElementOffsetX,
-                        restorePosition.TextElementOffsetY));
+                        restorePosition.TextElementOffsetY) +
+                    flowPageMapScript);
 
             if (!IsCurrentReadingNavigation(
                     path,
@@ -275,13 +279,19 @@ public partial class MainWindow
                 readingPositionReady_ = true;
                 readingDocumentReloadInProgress_ = false;
                 readingPositionSaveTimer_.Start();
+                RefreshBookmarks();
 
                 UpdateReadingViewModeControls(
                     fixedPageCount > 0,
                     restorePosition.ViewMode);
+
+                var initialReadingPosition =
+                    DocumentReadingPositionScript.ParseCapturedReadingPosition(
+                        await core.ExecuteScriptAsync(
+                            DocumentReadingPositionScript.CaptureScript));
                 UpdateBottomReadingNavigation(
-                    initialPageNumber,
-                    Math.Max(1, fixedPageCount));
+                    initialReadingPosition.CurrentPageNumber,
+                    initialReadingPosition.TotalPageCount);
 
                 var hasDeferredImages =
                     activeDocument_ != null &&
@@ -537,12 +547,29 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Считывает позицию WebView2 и сохраняет её перед переключением
-    /// документа, обновлением страницы, при закрытии окна и по таймеру.
-    /// Запросы сериализуются, а результат применяется только к исходному URI,
-    /// GUID сеанса и NavigationId активной страницы.
+    /// Считывает актуальную позицию чтения через WebView2 и сохраняет её
+    /// для активного документа. Результат применяется только к исходным
+    /// URI, GUID сеанса и NavigationId.
     /// </summary>
     private async Task PersistCurrentReadingPositionAsync()
+    {
+        var capture =
+            await CaptureCurrentReadingPositionAsync();
+
+        if (capture is { } value)
+        {
+            StoreReadingPosition(
+                value.DocumentPath,
+                value.Position);
+        }
+    }
+
+    /// <summary>
+    /// Считывает полный снимок позиции чтения активного документа,
+    /// сериализуя обращения к WebView2 и проверяя навигацию до и после
+    /// выполнения JavaScript. Возвращает путь вместе со снимком.
+    /// </summary>
+    private async Task<(string DocumentPath, DocumentReadingPositionSnapshot Position)?> CaptureCurrentReadingPositionAsync()
     {
         await readingPositionCaptureSemaphore_.WaitAsync();
 
@@ -573,7 +600,7 @@ public partial class MainWindow
                     navigationId.Value,
                     core))
             {
-                return;
+                return null;
             }
 
             var result =
@@ -585,23 +612,20 @@ public partial class MainWindow
                     uri,
                     token,
                     navigationId.Value,
-                    core))
-            {
-                return;
-            }
-
-            if (string.Equals(
+                    core) ||
+                string.Equals(
                     result,
                     "null",
                     StringComparison.Ordinal))
             {
-                return;
+                return null;
             }
 
             var position =
                 DocumentReadingPositionScript.ParseCapturedReadingPosition(
                     result);
-            StoreReadingPosition(
+
+            return (
                 path,
                 position);
         }

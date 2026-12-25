@@ -223,7 +223,7 @@ internal static partial class Program
 
         var oldSettingsJson =
             """
-            {"Theme":"Light","Language":"auto","RecentDocuments":[]}
+            {"Theme":"Light","Language":"auto","RememberRecentDocuments":true,"OpenLastDocumentOnStartup":false,"RecentDocuments":[]}
             """;
         File.WriteAllText(
             settingsPath,
@@ -236,6 +236,8 @@ internal static partial class Program
         {
             Theme = "Light",
             Language = "auto",
+            RememberRecentDocuments = true,
+            OpenLastDocumentOnStartup = false,
             ReadingPositions = new[]
             {
                 new
@@ -458,7 +460,7 @@ internal static partial class Program
         File.WriteAllText(
             settingsPath,
             """
-            {"ReadingPositions":[{"DocumentPath":"relative.epub","ScrollTopPixels":100}]}
+            {"RememberRecentDocuments":true,"OpenLastDocumentOnStartup":false,"ReadingPositions":[{"DocumentPath":"relative.epub","ScrollTopPixels":100}]}
             """);
         var loadedWithoutInvalidPath = store.Load();
         Assert(

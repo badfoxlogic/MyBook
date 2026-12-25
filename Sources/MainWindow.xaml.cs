@@ -284,7 +284,8 @@ internal MainWindow(
 
     /// <summary>
     /// Инициализирует WebView2 после загрузки окна, показывает индикатор подготовки
-    /// и открывает документ из аргумента командной строки, если он был передан.
+    /// и открывает документ из аргумента командной строки либо последний документ,
+    /// выбранный настройкой восстановления запуска.
     /// </summary>
     private async void MainWindow_OnLoaded(object sender, RoutedEventArgs e)
     {
@@ -423,6 +424,12 @@ protected override void OnClosed(EventArgs e)
         ScrollReadingModeButton.ToolTip = LocalizationService.Text("tooltip_reading_mode_scroll");
         ContentsModeButtonText.Text = LocalizationService.Text("contents");
         PagesModeButtonText.Text = LocalizationService.Text("pages");
+        BookmarksModeButtonText.Text = LocalizationService.Text("bookmarks");
+        AddBookmarkButtonText.Text = LocalizationService.Text("add_bookmark");
+        AddBookmarkButton.ToolTip = LocalizationService.Text("tooltip_add_bookmark");
+        GoToBookmarkButton.Content = LocalizationService.Text("bookmark_go");
+        DeleteBookmarkButton.Content = LocalizationService.Text("bookmark_remove");
+        BookmarksEmptyTextBlock.Text = LocalizationService.Text("bookmarks_empty");
         PageJumpLabelText.Text = LocalizationService.Text("page");
         GoToPageButtonText.Text = LocalizationService.Text("go");
         FullScreenButton.ToolTip = LocalizationService.Text("tooltip_fullscreen");
@@ -459,6 +466,10 @@ protected override void OnClosed(EventArgs e)
     /// сообщений позиции чтения. Browser accelerators остаются доступны
     /// для Ctrl+F поиска в flow и selectable fixed-page overlays.
     /// </summary>
+    /// <summary>
+    /// Инициализирует WebView2, проверяет установленный Runtime, задаёт
+    /// параметры браузера и закрепляет белый фон для HTML-изображений.
+    /// </summary>
     private async Task EnsureReaderAsync()
     {
         if (windowCloseStarted_ ||
@@ -467,7 +478,17 @@ protected override void OnClosed(EventArgs e)
             return;
         }
 
-        await Reader.EnsureCoreWebView2Async();
+        try
+        {
+            CoreWebView2Environment.GetAvailableBrowserVersionString();
+            await Reader.EnsureCoreWebView2Async();
+        }
+        catch (WebView2RuntimeNotFoundException error)
+        {
+            throw new InvalidOperationException(
+                LocalizationService.Text("webview2_runtime_missing"),
+                error);
+        }
 
         if (windowCloseStarted_)
         {
@@ -483,6 +504,31 @@ protected override void OnClosed(EventArgs e)
         core.Settings.IsStatusBarEnabled = false;
         core.Settings.IsZoomControlEnabled = false;
 
+        await core.AddScriptToExecuteOnDocumentCreatedAsync(
+            """
+            (() => {
+                const style = document.createElement("style");
+                style.textContent = "img { background-color: #fff !important; }";
+
+                const install = () => {
+                    const parent =
+                        document.head ??
+                        document.documentElement;
+
+                    if (parent !== null &&
+                        !style.isConnected) {
+                        parent.appendChild(style);
+                    }
+                };
+
+                install();
+                document.addEventListener(
+                    "DOMContentLoaded",
+                    install,
+                    { once: true });
+            })();
+            """);
+
         RegisterReadingPositionEvents(
             core);
         core.Find.MatchCountChanged += (_, _) =>
@@ -496,7 +542,6 @@ protected override void OnClosed(EventArgs e)
         readerInitialized_ = true;
         UpdateZoomControls();
     }
-
     /// <summary>
     /// Показывает стандартный диалог выбора поддерживаемого документа,
     /// начиная с папки последнего успешно открытого файла.
@@ -966,13 +1011,14 @@ protected override void OnClosed(EventArgs e)
         {
             await Reader.CoreWebView2.ExecuteScriptAsync(
                 DocumentHtmlRenderer.CreateThemeScript(
-                    ThemeService.CreateDocumentRenderTheme(settings_.Theme)));
+                    ThemeService.CreateDocumentRenderTheme(settings_.Theme),
+                    settings_.ReadingTypography));
         }
     }
 
     /// <summary>
     /// Перестраивает боковую панель навигации для текущего документа:
-    /// оглавление и виртуализированную плёнку фиксированных страниц.
+    /// оглавление и виртуализированную плёнку фиксированных и потоковых DOCX-страниц.
     /// </summary>
     private void UpdateNavigationPanel(
         DocumentModel? document,
@@ -1002,14 +1048,34 @@ protected override void OnClosed(EventArgs e)
                     page)))
             .ToArray()
             ?? Array.Empty<PagePreviewItem>();
+        flowPageLayouts_ = fixedPages.Length == 0 &&
+                           document != null &&
+                           string.Equals(
+                               Path.GetExtension(documentPath),
+                               ".docx",
+                               StringComparison.OrdinalIgnoreCase)
+            ? DocumentFlowPagination.CreatePages(document)
+            : Array.Empty<DocumentFlowPageLayout>();
 
-        if (fixedPages.Length > 0)
+        var previewItems = fixedPages.Length > 0
+            ? fixedPages
+            : flowPageLayouts_
+                .Select(page => new PagePreviewItem(
+                    page,
+                    GetPagePreviewCachePath(
+                        documentPath
+                        ?? throw new InvalidOperationException(
+                            "Flow-page preview cache requires a document path."),
+                        page)))
+                .ToArray();
+
+        if (previewItems.Length > 0)
         {
-            PagePreviewList.ItemsSource = fixedPages;
+            PagePreviewList.ItemsSource = previewItems;
             PageNumberTextBox.Text = "1";
             PageCountTextBlock.Text =
                 "/ " +
-                fixedPages.Length.ToString(
+                previewItems.Length.ToString(
                     CultureInfo.InvariantCulture);
         }
         else
@@ -1019,8 +1085,9 @@ protected override void OnClosed(EventArgs e)
         }
 
         var hasContents = OutlineTree.Items.Count > 0;
-        var hasPages = fixedPages.Length > 0;
-        UpdatePageRotationControls(hasPages);
+        var hasPages = previewItems.Length > 0;
+        var hasFixedPages = fixedPages.Length > 0;
+        UpdatePageRotationControls(hasFixedPages);
         var savedReadingPosition =
             documentPath == null
                 ? null
@@ -1029,7 +1096,7 @@ protected override void OnClosed(EventArgs e)
                     documentPath);
 
         UpdateReadingViewModeControls(
-            hasPages,
+            hasFixedPages,
             savedReadingPosition?.ViewMode ?? "scroll");
 
         GoToPageButton.IsEnabled = hasPages;
@@ -1042,9 +1109,12 @@ protected override void OnClosed(EventArgs e)
         PagesModeButton.Visibility = hasPages
             ? Visibility.Visible
             : Visibility.Collapsed;
+        BookmarksModeButton.Visibility = documentPath != null
+            ? Visibility.Visible
+            : Visibility.Collapsed;
 
         NavigationButton.IsEnabled =
-            hasContents || hasPages;
+            hasContents || hasPages || documentPath != null;
 
         if (!NavigationButton.IsEnabled)
         {
@@ -1134,8 +1204,8 @@ protected override void OnClosed(EventArgs e)
     }
 
     /// <summary>
-    /// Переключает содержимое боковой панели между оглавлением
-    /// и виртуализированной плёнкой фиксированных страниц.
+    /// Переключает боковую панель между оглавлением, миниатюрами страниц
+    /// и закладками активного документа.
     /// </summary>
     private void SetNavigationMode(NavigationMode mode)
     {
@@ -1148,6 +1218,11 @@ protected override void OnClosed(EventArgs e)
 
         PagesPanel.Visibility =
             mode == NavigationMode.Pages
+                ? Visibility.Visible
+                : Visibility.Collapsed;
+
+        BookmarksPanel.Visibility =
+            mode == NavigationMode.Bookmarks
                 ? Visibility.Visible
                 : Visibility.Collapsed;
 
@@ -1172,6 +1247,11 @@ protected override void OnClosed(EventArgs e)
             mode == NavigationMode.Pages
                 ? FontWeights.SemiBold
                 : FontWeights.Normal;
+
+        BookmarksModeButtonText.FontWeight =
+            mode == NavigationMode.Bookmarks
+                ? FontWeights.SemiBold
+                : FontWeights.Normal;
     }
 
     /// <summary>
@@ -1194,6 +1274,18 @@ protected override void OnClosed(EventArgs e)
     {
         SetNavigationMode(
             NavigationMode.Pages);
+    }
+
+    /// <summary>
+    /// Показывает список закладок активного документа.
+    /// </summary>
+    private void BookmarksModeButton_OnClick(
+        object sender,
+        RoutedEventArgs e)
+    {
+        RefreshBookmarks();
+        SetNavigationMode(
+            NavigationMode.Bookmarks);
     }
 
     /// <summary>
@@ -1223,8 +1315,8 @@ protected override void OnClosed(EventArgs e)
     }
 
     /// <summary>
-    /// Проверяет введённый номер страницы, синхронизирует выбранный thumbnail
-    /// и прокручивает WebView2 к соответствующей фиксированной странице.
+    /// Проверяет введённый номер страницы, синхронизирует выбранную миниатюру
+    /// и прокручивает WebView2 к соответствующей рассчитанной странице.
     /// </summary>
     private async Task GoToPageFromInputAsync()
     {
@@ -1278,7 +1370,7 @@ protected override void OnClosed(EventArgs e)
     }
 
     /// <summary>
-    /// Переходит к фиксированной странице, выбранной в плёнке превью.
+    /// Переходит к странице, выбранной в плёнке миниатюр.
     /// </summary>
     private async void PagePreviewList_OnSelectionChanged(
         object sender,
@@ -1373,7 +1465,7 @@ protected override void OnClosed(EventArgs e)
     }
 
     /// <summary>
-    /// Прокручивает сгенерированный документ к фиксированной странице.
+    /// Прокручивает сгенерированный документ к фиксированной или рассчитанной потоковой странице.
     /// </summary>
     private async Task ScrollToPageAsync(int pageNumber)
     {
@@ -1459,10 +1551,12 @@ protected override void OnClosed(EventArgs e)
     {
         settings_.RecentDocuments ??= new List<string>();
 
-        var existingDocuments = settings_.RecentDocuments
-            .Where(File.Exists)
-            .Take(MaximumRecentDocuments)
-            .ToList();
+        var existingDocuments = settings_.RememberRecentDocuments
+            ? settings_.RecentDocuments
+                .Where(File.Exists)
+                .Take(MaximumRecentDocuments)
+                .ToList()
+            : new List<string>();
 
         if (existingDocuments.Count != settings_.RecentDocuments.Count ||
             !existingDocuments.SequenceEqual(
@@ -1521,11 +1615,16 @@ protected override void OnClosed(EventArgs e)
     }
 
     /// <summary>
-    /// Помещает успешно открытый документ в начало истории,
+    /// Помещает успешно открытый документ в начало истории, если история включена,
     /// удаляет предыдущее вхождение того же пути и ограничивает историю десятью файлами.
     /// </summary>
     private void AddRecentDocument(string path)
     {
+        if (!settings_.RememberRecentDocuments)
+        {
+            return;
+        }
+
         settings_.RecentDocuments ??= new List<string>();
 
         settings_.RecentDocuments.RemoveAll(
@@ -2193,12 +2292,13 @@ protected override void OnClosed(EventArgs e)
     private enum NavigationMode
     {
         Contents,
-        Pages
+        Pages,
+        Bookmarks
     }
 
     /// <summary>
-    /// Хранит модель фиксированной страницы, постоянный путь её PNG-миниатюры
-    /// и frozen BitmapSource, когда элемент входит в активный диапазон списка.
+    /// Хранит модель фиксированной или потоковой страницы, постоянный путь
+    /// PNG-миниатюры и frozen BitmapSource активного элемента списка.
     /// </summary>
     private sealed class PagePreviewItem : System.ComponentModel.INotifyPropertyChanged
     {
@@ -2210,11 +2310,21 @@ protected override void OnClosed(EventArgs e)
             CachePath = cachePath;
         }
 
-        public DocumentFixedPage Page { get; }
+        public PagePreviewItem(
+            DocumentFlowPageLayout flowPage,
+            string cachePath)
+        {
+            FlowPage = flowPage;
+            CachePath = cachePath;
+        }
+
+        public DocumentFixedPage? Page { get; }
+
+        public DocumentFlowPageLayout? FlowPage { get; }
 
         public string CachePath { get; }
 
-        public int PageNumber => Page.PageNumber;
+        public int PageNumber => Page?.PageNumber ?? FlowPage!.PageNumber;
 
         public System.Windows.Media.ImageSource? PreviewImage { get; private set; }
 
@@ -2272,7 +2382,8 @@ protected override void OnClosed(EventArgs e)
         {
             await Reader.CoreWebView2.ExecuteScriptAsync(
                 DocumentHtmlRenderer.CreateTypographyScript(
-                    settings_.ReadingTypography));
+                    settings_.ReadingTypography,
+                    ThemeService.CreateDocumentRenderTheme(settings_.Theme)));
         }
         catch (Exception error)
         {

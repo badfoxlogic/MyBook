@@ -103,6 +103,22 @@
                             </StackPanel>
                         </Button>
 
+                        <Button x:Name="AddBookmarkButton"
+                                Margin="6,0,0,0"
+                                IsEnabled="False"
+                                Style="{StaticResource NeoToolBarButtonStyle}"
+                                Click="AddBookmarkButton_OnClick">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="☆"
+                                           Margin="0,0,7,0"
+                                           VerticalAlignment="Center"
+                                           FontSize="16" />
+                                <TextBlock x:Name="AddBookmarkButtonText"
+                                           Text="Закладка"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Button>
+
                     </StackPanel>
 
                     <StackPanel DockPanel.Dock="Right"
@@ -177,6 +193,7 @@
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*" />
                                 <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
 
                             <Button x:Name="ContentsModeButton"
@@ -191,11 +208,21 @@
 
                             <Button x:Name="PagesModeButton"
                                     Grid.Column="1"
-                                    Margin="3,0,0,0"
+                                    Margin="3,0,3,0"
                                     Style="{StaticResource NeoToolBarButtonStyle}"
                                     Click="PagesModeButton_OnClick">
                                 <TextBlock x:Name="PagesModeButtonText"
                                            Text="Страницы"
+                                           HorizontalAlignment="Center" />
+                            </Button>
+
+                            <Button x:Name="BookmarksModeButton"
+                                    Grid.Column="2"
+                                    Margin="3,0,0,0"
+                                    Style="{StaticResource NeoToolBarButtonStyle}"
+                                    Click="BookmarksModeButton_OnClick">
+                                <TextBlock x:Name="BookmarksModeButtonText"
+                                           Text="Закладки"
                                            HorizontalAlignment="Center" />
                             </Button>
                         </Grid>
@@ -298,6 +325,68 @@
                                         </DataTemplate>
                                     </ListBox.ItemTemplate>
                                 </ListBox>
+                            </Grid>
+
+                            <Grid x:Name="BookmarksPanel"
+                                  Visibility="Collapsed">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="*" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <Grid>
+                                    <ListBox x:Name="BookmarksList"
+                                             Margin="4,0,4,8"
+                                             BorderThickness="0"
+                                             Background="{DynamicResource SurfaceBrush}"
+                                             Foreground="{DynamicResource TextBrush}"
+                                             SelectionChanged="BookmarksList_OnSelectionChanged">
+                                        <ListBox.ItemTemplate>
+                                            <DataTemplate>
+                                                <Border Margin="5"
+                                                        Padding="9"
+                                                        Background="{DynamicResource RaisedSurfaceBrush}"
+                                                        BorderBrush="{DynamicResource BorderBrush}"
+                                                        BorderThickness="1"
+                                                        CornerRadius="6">
+                                                    <StackPanel>
+                                                        <TextBlock Text="{Binding Title}"
+                                                                   TextWrapping="Wrap"
+                                                                   FontWeight="SemiBold" />
+                                                        <TextBlock Margin="0,4,0,0"
+                                                                   Text="{Binding CreatedAtUtc, StringFormat={}{0:g}}"
+                                                                   Foreground="{DynamicResource MutedTextBrush}"
+                                                                   FontSize="11" />
+                                                    </StackPanel>
+                                                </Border>
+                                            </DataTemplate>
+                                        </ListBox.ItemTemplate>
+                                    </ListBox>
+
+                                    <TextBlock x:Name="BookmarksEmptyTextBlock"
+                                               Margin="18"
+                                               HorizontalAlignment="Center"
+                                               VerticalAlignment="Center"
+                                               TextAlignment="Center"
+                                               TextWrapping="Wrap"
+                                               Foreground="{DynamicResource MutedTextBrush}"
+                                               IsHitTestVisible="False" />
+                                </Grid>
+
+                                <StackPanel Grid.Row="1"
+                                            Margin="8,0,8,8"
+                                            Orientation="Horizontal"
+                                            HorizontalAlignment="Right">
+                                    <Button x:Name="GoToBookmarkButton"
+                                            Margin="0,0,6,0"
+                                            IsEnabled="False"
+                                            Style="{StaticResource NeoToolBarButtonStyle}"
+                                            Click="GoToBookmarkButton_OnClick" />
+                                    <Button x:Name="DeleteBookmarkButton"
+                                            IsEnabled="False"
+                                            Style="{StaticResource NeoToolBarButtonStyle}"
+                                            Click="DeleteBookmarkButton_OnClick" />
+                                </StackPanel>
                             </Grid>
                         </Grid>
                     </Grid>

@@ -5,8 +5,8 @@ using System.Text.Json;
 namespace MYBOOK.Services;
 
 /// <summary>
-/// Загружает и атомарно сохраняет настройки MYBOOK, включая
-/// типографику и историю позиций чтения, в локальный settings.json.
+/// Загружает и атомарно сохраняет настройки MYBOOK, включая типографику,
+/// историю позиций чтения и проверенный список закладок, в локальный settings.json.
 /// </summary>
 internal sealed class AppSettingsStore
 {
@@ -73,15 +73,16 @@ internal sealed class AppSettingsStore
             ReadingPositionService.Normalize(
                 settings.ReadingPositions,
                 out var positionsChanged);
+        settings.Bookmarks ??= new List<DocumentBookmark>();
+
+        ReadingPositionService.Validate(
+            settings.ReadingPositions);
+        BookmarkService.Validate(
+            settings.Bookmarks);
 
         if (positionsChanged)
         {
             Save(settings);
-        }
-        else
-        {
-            ReadingPositionService.Validate(
-                settings.ReadingPositions);
         }
 
         return settings;
@@ -104,6 +105,8 @@ internal sealed class AppSettingsStore
         settings.ReadingTypography.Validate();
         ReadingPositionService.Validate(
             settings.ReadingPositions);
+        BookmarkService.Validate(
+            settings.Bookmarks);
 
         var directory = Path.GetDirectoryName(path_)
                         ?? throw new InvalidOperationException($"Не удалось определить каталог настроек: {path_}");

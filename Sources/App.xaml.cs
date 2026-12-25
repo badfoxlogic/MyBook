@@ -8,16 +8,15 @@ using MYBOOK.UI;
 namespace MYBOOK;
 
 /// <summary>
-/// Представляет приложение MYBOOK, синхронизирует пути зарегистрированных
-/// файловых ассоциаций с расположением исполняемого файла, загружает настройки,
-/// включает opt-in parser trace и создаёт главное окно с выбранными языком и темой.
+/// Представляет приложение MYBOOK, обрабатывает служебные команды файловых
+/// ассоциаций, синхронизирует пути зарегистрированных форматов в Release,
+/// загружает настройки и открывает документ из аргументов запуска либо истории.
 /// </summary>
 public partial class App : Application
 {
     /// <summary>
-    /// Синхронизирует пути файловых ассоциаций с текущим MYBOOK.exe,
-    /// обрабатывает служебные команды регистрации, загружает настройки,
-    /// применяет локализацию и тему и открывает переданный документ.
+    /// Обрабатывает служебные команды ассоциаций, синхронизирует пути ProgID
+    /// в Release, загружает настройки и открывает документ из аргументов запуска либо истории.
     /// </summary>
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -92,9 +91,36 @@ public partial class App : Application
             return;
         }
 
+        if (e.Args.Length == 1 &&
+            string.Equals(
+                e.Args[0],
+                FileAssociationService.UserAssociationPathRepairArgument,
+                StringComparison.OrdinalIgnoreCase))
+        {
+            try
+            {
+                FileAssociationService.RepairUserRegisteredPaths();
+                Shutdown(0);
+            }
+            catch (Exception error)
+            {
+                MessageBox.Show(
+                    error.Message,
+                    "MYBOOK",
+                    MessageBoxButton.OK,
+                    MessageBoxImage.Error);
+
+                Shutdown(1);
+            }
+
+            return;
+        }
+
         try
         {
+#if !DEBUG
             FileAssociationService.RepairRegisteredPaths();
+#endif
 
             var settingsStore = new AppSettingsStore();
             var settings = settingsStore.Load();
@@ -118,9 +144,12 @@ public partial class App : Application
                     "--parser-trace",
                     StringComparison.OrdinalIgnoreCase));
 
-            var bookPath = string.IsNullOrWhiteSpace(documentArgument)
-                ? null
-                : Path.GetFullPath(documentArgument);
+            var bookPath = !string.IsNullOrWhiteSpace(documentArgument)
+                ? Path.GetFullPath(documentArgument)
+                : settings.OpenLastDocumentOnStartup &&
+                  settings.RememberRecentDocuments
+                    ? settings.RecentDocuments?.FirstOrDefault(File.Exists)
+                    : null;
 
             var window = new MainWindow(
                 settingsStore,

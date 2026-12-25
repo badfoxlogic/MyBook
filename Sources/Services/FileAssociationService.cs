@@ -20,6 +20,8 @@ internal static class FileAssociationService
 {
     internal const string MachineAssociationPathRepairArgument =
         "--repair-machine-association-paths";
+    internal const string UserAssociationPathRepairArgument =
+        "--repair-user-association-paths";
 
     private const string RegisteredApplicationName = "MYBOOK";
     private const string CapabilitiesPath = @"Software\MYBOOK\Capabilities";
@@ -80,6 +82,55 @@ internal static class FileAssociationService
                     RunElevatedMachineAssociationPathRepair();
                 }
             }
+        }
+
+        if (changed)
+        {
+            NotifyShellAssociationChanged();
+        }
+    }
+
+    /// <summary>
+    /// Создаёт пользовательские команды открытия и иконки для каждого формата,
+    /// зарегистрированного в HKCU или HKLM, используя путь текущего MYBOOK.exe.
+    /// UserChoice и машинные записи реестра остаются без изменений.
+    /// </summary>
+    public static void RepairUserRegisteredPaths()
+    {
+        var executablePath = Environment.ProcessPath;
+
+        if (string.IsNullOrWhiteSpace(executablePath) ||
+            !File.Exists(executablePath))
+        {
+            throw new InvalidOperationException(
+                "Не удалось определить путь к MYBOOK.exe.");
+        }
+
+        var registryView = Environment.Is64BitOperatingSystem
+            ? RegistryView.Registry64
+            : RegistryView.Default;
+
+        using var user = RegistryKey.OpenBaseKey(
+            RegistryHive.CurrentUser,
+            RegistryView.Default);
+        using var machine = RegistryKey.OpenBaseKey(
+            RegistryHive.LocalMachine,
+            registryView);
+
+        var changed = false;
+
+        foreach (var format in SupportedFormatRegistry.All)
+        {
+            if (!IsAssociationRegisteredInHive(user, format) &&
+                !IsAssociationRegisteredInHive(machine, format))
+            {
+                continue;
+            }
+
+            changed |= RepairRegisteredProgIdPaths(
+                user,
+                format,
+                executablePath);
         }
 
         if (changed)
@@ -175,8 +226,6 @@ internal static class FileAssociationService
         RegistryKey hive,
         string executablePath)
     {
-        var expectedIcon = Quote(executablePath) + ",0";
-        var expectedCommand = Quote(executablePath) + " \"%1\"";
         var changed = false;
 
         foreach (var format in SupportedFormatRegistry.All)
@@ -188,67 +237,86 @@ internal static class FileAssociationService
                 continue;
             }
 
-            var progIdPath =
-                @"Software\Classes\" +
-                format.ProgId;
-
-            using (var existingProgId = hive.OpenSubKey(
-                       progIdPath))
-            {
-                using var icon = existingProgId?.OpenSubKey(
-                    "DefaultIcon");
-                using var command = existingProgId?.OpenSubKey(
-                    @"shell\open\command");
-
-                var currentIcon = icon?.GetValue(
-                    string.Empty) as string;
-                var currentCommand = command?.GetValue(
-                    string.Empty) as string;
-
-                if (string.Equals(
-                        currentIcon,
-                        expectedIcon,
-                        StringComparison.OrdinalIgnoreCase) &&
-                    string.Equals(
-                        currentCommand,
-                        expectedCommand,
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    continue;
-                }
-            }
-
-            using var progId = hive.CreateSubKey(
-                progIdPath)
-                ?? throw new InvalidOperationException(
-                    $"Не удалось открыть ProgID {format.ProgId} для обновления пути.");
-
-            progId.SetValue(
-                string.Empty,
-                format.DisplayName);
-
-            using var iconKey = progId.CreateSubKey(
-                "DefaultIcon")
-                ?? throw new InvalidOperationException(
-                    $"Не удалось обновить иконку {format.Extension}.");
-
-            iconKey.SetValue(
-                string.Empty,
-                expectedIcon);
-
-            using var commandKey = progId.CreateSubKey(
-                @"shell\open\command")
-                ?? throw new InvalidOperationException(
-                    $"Не удалось обновить команду открытия {format.Extension}.");
-
-            commandKey.SetValue(
-                string.Empty,
-                expectedCommand);
-
-            changed = true;
+            changed |= RepairRegisteredProgIdPaths(
+                hive,
+                format,
+                executablePath);
         }
 
         return changed;
+    }
+
+    /// <summary>
+    /// Записывает путь исполняемого файла в DefaultIcon и shell\open\command
+    /// одного ProgID MYBOOK и сообщает, изменились ли значения реестра.
+    /// </summary>
+    private static bool RepairRegisteredProgIdPaths(
+        RegistryKey hive,
+        SupportedDocumentFormat format,
+        string executablePath)
+    {
+        var expectedIcon =
+            Quote(executablePath) + ",0";
+        var expectedCommand =
+            Quote(executablePath) + " \"%1\"";
+        var progIdPath =
+            @"Software\Classes\" +
+            format.ProgId;
+
+        using (var existingProgId = hive.OpenSubKey(
+                   progIdPath))
+        {
+            using var icon = existingProgId?.OpenSubKey(
+                "DefaultIcon");
+            using var command = existingProgId?.OpenSubKey(
+                @"shell\open\command");
+
+            var currentIcon = icon?.GetValue(
+                string.Empty) as string;
+            var currentCommand = command?.GetValue(
+                string.Empty) as string;
+
+            if (string.Equals(
+                    currentIcon,
+                    expectedIcon,
+                    StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(
+                    currentCommand,
+                    expectedCommand,
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
+        using var progId = hive.CreateSubKey(
+            progIdPath)
+            ?? throw new InvalidOperationException(
+                $"Не удалось открыть ProgID {format.ProgId} для обновления пути.");
+
+        progId.SetValue(
+            string.Empty,
+            format.DisplayName);
+
+        using var iconKey = progId.CreateSubKey(
+            "DefaultIcon")
+            ?? throw new InvalidOperationException(
+                $"Не удалось обновить иконку {format.Extension}.");
+
+        iconKey.SetValue(
+            string.Empty,
+            expectedIcon);
+
+        using var commandKey = progId.CreateSubKey(
+            @"shell\open\command")
+            ?? throw new InvalidOperationException(
+                $"Не удалось обновить команду открытия {format.Extension}.");
+
+        commandKey.SetValue(
+            string.Empty,
+            expectedCommand);
+
+        return true;
     }
 
     /// <summary>

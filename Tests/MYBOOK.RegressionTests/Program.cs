@@ -51,6 +51,7 @@ internal static partial class Program
             ("Supported format registry", TestSupportedFormatRegistry),
             ("Application icon resolution", TestApplicationIcon),
             ("Reading typography settings", TestReadingTypographySettings),
+            ("Application behavior settings", () => TestApplicationBehaviorSettings(temporaryDirectory)),
             ("Per-document reading positions", () => TestReadingPositions(temporaryDirectory)),
             ("Per-document bookmarks", () => TestBookmarks(temporaryDirectory)),
             ("Document input guard", () => TestDocumentInputGuard(temporaryDirectory)),

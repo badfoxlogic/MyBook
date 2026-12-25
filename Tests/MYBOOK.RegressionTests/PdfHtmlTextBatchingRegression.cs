@@ -15,6 +15,84 @@ namespace MYBOOK.RegressionTests;
 internal static partial class Program
 {
     /// <summary>
+    /// Проверяет белый фон HTML-изображений и SVG-подложку для PDF-растров
+    /// с alpha channel, opacity или soft masks в независимости от темы страницы.
+    /// </summary>
+    private static void TestPdfTransparentImageWhiteBackground()
+    {
+        var transparentPage = new DocumentFixedPage
+        {
+            PageNumber = 98,
+            WidthPoints = 100,
+            HeightPoints = 100,
+            ImageRuns =
+            [
+                new DocumentFixedImageRun
+                {
+                    PaintOrder = 1,
+                    Data = [137, 80, 78, 71],
+                    ContentType = "image/png",
+                    HasAlpha = true,
+                    TransformA = 100,
+                    TransformB = 0,
+                    TransformC = 0,
+                    TransformD = 100,
+                    TransformE = 0,
+                    TransformF = 0
+                },
+                new DocumentFixedImageRun
+                {
+                    PaintOrder = 2,
+                    Data = [137, 80, 78, 71],
+                    ContentType = "image/png",
+                    Opacity = 0.5,
+                    TransformA = 50,
+                    TransformB = 0,
+                    TransformC = 0,
+                    TransformD = 50,
+                    TransformE = 10,
+                    TransformF = 10
+                }
+            ]
+        };
+        var html = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = "Transparent image background",
+                Blocks = [transparentPage]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            html,
+            "img { max-width: 100%; height: auto; background-color: #fff !important; }",
+            "HTML image elements must render transparent pixels over a white background in every theme.");
+
+        var firstImagePosition = html.IndexOf(
+            "<image x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio",
+            StringComparison.Ordinal);
+        var alphaBackgroundPosition = html.IndexOf(
+            "<rect x=\"0\" y=\"0\" width=\"1\" height=\"1\" fill=\"#fff\" transform=\"matrix(100 0 0 100 0 0)\" />",
+            StringComparison.Ordinal);
+        var secondImagePosition = html.IndexOf(
+            "<image x=\"0\" y=\"0\" width=\"1\" height=\"1\" preserveAspectRatio",
+            firstImagePosition + 1,
+            StringComparison.Ordinal);
+        var opacityBackgroundPosition = html.IndexOf(
+            "<rect x=\"0\" y=\"0\" width=\"1\" height=\"1\" fill=\"#fff\" transform=\"matrix(50 0 0 50 10 10)\" />",
+            StringComparison.Ordinal);
+
+        Assert(
+            alphaBackgroundPosition >= 0 &&
+            alphaBackgroundPosition < firstImagePosition,
+            "A PDF image with an alpha channel must have a white SVG rectangle painted before the image.");
+        Assert(
+            opacityBackgroundPosition >= 0 &&
+            opacityBackgroundPosition < secondImagePosition,
+            "A PDF image with reduced opacity must composite over an opaque white SVG rectangle.");
+    }
+
+    /// <summary>
     /// Проверяет перекрытие общих границ соседних непрозрачных растровых полос
     /// и сохранение исходной геометрии для несмежных paint items.
     /// </summary>
@@ -154,6 +232,7 @@ internal static partial class Program
     /// </summary>
     private static void TestPdfHtmlTextBatching()
     {
+        TestPdfTransparentImageWhiteBackground();
         TestPdfFixedImageSeamOverlap();
 
         var document = new DocumentModel
