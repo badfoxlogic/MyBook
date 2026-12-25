@@ -345,17 +345,59 @@ internal static partial class Program
             "<!--mybook-flow-block:1-->",
             "DOCX paragraph DOM anchor");
 
+        var pageMapEntries = pages
+            .Select(page => (
+                page.FirstBlockIndex,
+                page.FirstBlockOffsetPoints))
+            .ToArray();
         var pageMapScript =
             DocumentReadingPositionScript.CreateSetFlowPageMapScript(
-                pages
-                    .Select(page => (
-                        page.FirstBlockIndex,
-                        page.FirstBlockOffsetPoints))
-                    .ToArray());
+                pageMapEntries);
+
+        static bool RejectsInvalidFlowPageMap(
+            (int FirstBlockIndex, double FirstBlockOffsetPoints)[] entries)
+        {
+            try
+            {
+                DocumentReadingPositionScript.CreateSetFlowPageMapScript(
+                    entries);
+            }
+            catch (System.IO.InvalidDataException)
+            {
+                return true;
+            }
+
+            return false;
+        }
         AssertContains(
             pageMapScript,
             "setFlowPageMap",
             "DOCX flow page map script");
+        AssertContains(
+            pageMapScript,
+            "\"blockIndex\"",
+            "DOCX flow page map must preserve source block indices.");
+        AssertContains(
+            pageMapScript,
+            "\"offsetPoints\"",
+            "DOCX flow page map must preserve the source offset inside the block.");
+        AssertContains(
+            pageMapScript,
+            "\"pageNumber\":1",
+            "DOCX flow page map must assign one-based page numbers.");
+        Assert(
+            RejectsInvalidFlowPageMap(
+                Array.Empty<(int FirstBlockIndex, double FirstBlockOffsetPoints)>()) &&
+            RejectsInvalidFlowPageMap(
+            [
+                (2, 0.0),
+                (1, 0.0)
+            ]) &&
+            RejectsInvalidFlowPageMap(
+            [
+                (0, double.NaN)
+            ]),
+            "DOCX flow page map must reject empty, unordered and non-finite entries.");
         AssertContains(
             DocumentReadingPositionScript.CreateInstallScript(
                 0,

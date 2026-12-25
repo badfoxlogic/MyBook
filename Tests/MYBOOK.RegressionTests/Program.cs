@@ -126,6 +126,7 @@ internal static partial class Program
             ("DOC character style", TestDocCharacterStyle),
             ("DOC character emphasis and spacing", DocCharacterEmphasisSpacingRegression.Run),
             ("DOC character hidden text", DocCharacterHiddenTextRegression.Run),
+            ("DOC character no-proof", DocCharacterNoProofRegression.Run),
             ("DOC character effects", DocCharacterEffectsRegression.Run),
             ("DOC table style", TestDocTableStyle),
             ("DOC table definition", TestDocTableDefinition),
@@ -7778,7 +7779,14 @@ internal static partial class Program
                 0x66, 0x34, 0x01,
                 0x0A, 0x74, 0xFF, 0xFF, 0xE0, 0x01,
                 0x88, 0x34, 0x02,
-                0x89, 0x34, 0x03
+                0x89, 0x34, 0x03,
+                0x13, 0xD6, 0x30,
+                0x00, 0x00, 0x00, 0x00, 0x08, 0x01, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x10, 0x01, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x18, 0x01, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x20, 0x01, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x28, 0x01, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x30, 0x01, 0x00, 0x00
             ],
             [
                 0x0C, 0x00,
@@ -7801,7 +7809,36 @@ internal static partial class Program
             ],
             [],
             [
-                0x36, 0x08, 0x00
+                0x36, 0x08, 0x00,
+                0x75, 0x08, 0x01,
+                0x3C, 0x08, 0x01,
+                0x38, 0x08, 0x01,
+                0x39, 0x08, 0x01,
+                0x3A, 0x08, 0x01,
+                0x3B, 0x08, 0x01,
+                0x53, 0x2A, 0x01,
+                0x34, 0x2A, 0x03,
+                0x40, 0x88, 0x14, 0x00
+            ]);
+        var embossRecord = CreateTableStyleRecord(
+            19,
+            0x0FFF,
+            0x0FFF,
+            "Emboss",
+            [],
+            [],
+            [
+                0x58, 0x08, 0x01
+            ]);
+        var imprintRecord = CreateTableStyleRecord(
+            20,
+            0x0FFF,
+            0x0FFF,
+            "Imprint",
+            [],
+            [],
+            [
+                0x54, 0x08, 0x01
             ]);
         var conditionalCellRecord = CreateTableStyleRecord(
             15,
@@ -7820,6 +7857,34 @@ internal static partial class Program
             ],
             [],
             []);
+        var conditionalNilCellRecord = CreateTableStyleRecord(
+            18,
+            0x0FFF,
+            0x0FFF,
+            "Conditional nil cell border",
+            [
+                0x6A, 0xD6, 0x0D, 0x01, 0x00,
+                0x7F, 0xD4, 0x08,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+            ],
+            [],
+            []);
+        var nilTableBorderRecord = CreateTableStyleRecord(
+            17,
+            0x0FFF,
+            0x0FFF,
+            "Nil table borders",
+            [
+                0x13, 0xD6, 0x30,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00
+            ],
+            [],
+            []);
 
         var parent = DocDocumentReader.ReadStyleDefinition(
             12,
@@ -7829,6 +7894,158 @@ internal static partial class Program
             13,
             childRecord,
             10);
+        var embossStyle = DocDocumentReader.ReadStyleDefinition(
+            19,
+            embossRecord,
+            10);
+        var imprintStyle = DocDocumentReader.ReadStyleDefinition(
+            20,
+            imprintRecord,
+            10);
+        var nilTableBorderStyle = DocDocumentReader.ReadStyleDefinition(
+            17,
+            nilTableBorderRecord,
+            10);
+        var nilTableBorderDefinition = DocDocumentReader.CreateDocumentTableStyles(
+            new Dictionary<ushort, DocDocumentReader.DocStyle>
+            {
+                [17] = nilTableBorderStyle
+            }).Single();
+        var nilTableRowFormatting = nilTableBorderDefinition.RowFormatting;
+
+        Assert(
+            nilTableRowFormatting is not null &&
+            nilTableRowFormatting.BorderTop?.None == true &&
+            nilTableRowFormatting.BorderLeft?.None == true &&
+            nilTableRowFormatting.BorderBottom?.None == true &&
+            nilTableRowFormatting.BorderRight?.None == true &&
+            nilTableRowFormatting.BorderHorizontalInside?.None == true &&
+            nilTableRowFormatting.BorderVerticalInside?.None == true,
+            "DOC TableBordersOperand должен сохранять каждый явный nil border как None.");
+
+        var conditionalNilCellStyle = DocDocumentReader.ReadStyleDefinition(
+            18,
+            conditionalNilCellRecord,
+            10);
+        var conditionalNilCellBorder = conditionalNilCellStyle.ConditionalFormatting?.Single()
+            .CellFormatting?.BorderTop;
+        Assert(
+            conditionalNilCellBorder?.None == true &&
+            conditionalNilCellBorder.Resolved == null,
+            "DOC sprmTCnf должен сохранять явный nil BRC для conditional cell border.");
+
+        var nilTableBorderFallbackHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = string.Empty,
+                TableStyles = [nilTableBorderDefinition],
+                Blocks =
+                [
+                    new DocumentTable
+                    {
+                        StyleHandle = 17,
+                        TableStyles = [nilTableBorderDefinition],
+                        Rows =
+                        [
+                            new DocumentTableRow
+                            {
+                                Cells =
+                                [
+                                    new DocumentTableCell
+                                    {
+                                        Inlines =
+                                        [
+                                            new DocumentInline
+                                            {
+                                                Text = "No borders"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            nilTableBorderFallbackHtml,
+            ".flow-table[data-table-style-handle=\"17\"] > :is(thead,tbody,tfoot) > :where(tr:not([data-row-table-style-handle])):where(:first-child) > :is(td,th).doc-table-style-cell.doc-table-style-17{border-top:none;}",
+            "DOC parsed nil top table border CSS");
+        AssertContains(
+            nilTableBorderFallbackHtml,
+            ".flow-table[data-table-style-handle=\"17\"] > :is(thead,tbody,tfoot) > :where(tr:not([data-row-table-style-handle])) > :is(td,th).doc-table-style-cell.doc-table-style-17:where(:first-child){border-inline-start:none;}",
+            "DOC parsed nil logical left table border CSS");
+        AssertContains(
+            nilTableBorderFallbackHtml,
+            ".flow-table[data-table-style-handle=\"17\"] > :is(thead,tbody,tfoot) > :where(tr:not([data-row-table-style-handle])):where(:last-child) > :is(td,th).doc-table-style-cell.doc-table-style-17{border-bottom:none;}",
+            "DOC parsed nil bottom table border CSS");
+        AssertContains(
+            nilTableBorderFallbackHtml,
+            ".flow-table[data-table-style-handle=\"17\"] > :is(thead,tbody,tfoot) > :where(tr:not([data-row-table-style-handle])) > :is(td,th).doc-table-style-cell.doc-table-style-17:where(:last-child){border-inline-end:none;}",
+            "DOC parsed nil logical right table border CSS");
+        AssertContains(
+            nilTableBorderFallbackHtml,
+            ".flow-table[data-table-style-handle=\"17\"] > :is(thead,tbody,tfoot) > :where(tr:not([data-row-table-style-handle])):where(:not(:first-child)) > :is(td,th).doc-table-style-cell.doc-table-style-17{border-top:none;}",
+            "DOC parsed nil horizontal inside table border CSS");
+        AssertContains(
+            nilTableBorderFallbackHtml,
+            ".flow-table[data-table-style-handle=\"17\"] > :is(thead,tbody,tfoot) > :where(tr:not([data-row-table-style-handle])) > :is(td,th).doc-table-style-cell.doc-table-style-17:where(:not(:last-child)){border-inline-end:none;}",
+            "DOC parsed nil vertical inside table border CSS");
+
+        var nilTableBorderHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = string.Empty,
+                TableStyles = [nilTableBorderDefinition],
+                Blocks =
+                [
+                    new DocumentTable
+                    {
+                        StyleHandle = 17,
+                        TableStyles = [nilTableBorderDefinition],
+                        Rows =
+                        [
+                            new DocumentTableRow
+                            {
+                                TableStyleHandle = 17,
+                                Cells =
+                                [
+                                    new DocumentTableCell
+                                    {
+                                        Inlines =
+                                        [
+                                            new DocumentInline
+                                            {
+                                                Text = "No borders"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            nilTableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"17\"]):where(:first-child) > :is(td,th).doc-table-style-cell.doc-table-style-17{border-top:none;}",
+            "DOC parsed nil top table border CSS");
+        AssertContains(
+            nilTableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"17\"]) > :is(td,th).doc-table-style-cell.doc-table-style-17:where(:first-child){border-inline-start:none;}",
+            "DOC parsed nil logical left table border CSS");
+        AssertContains(
+            nilTableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"17\"]):where(:last-child) > :is(td,th).doc-table-style-cell.doc-table-style-17{border-bottom:none;}",
+            "DOC parsed nil bottom table border CSS");
+        AssertContains(
+            nilTableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"17\"]) > :is(td,th).doc-table-style-cell.doc-table-style-17:where(:last-child){border-inline-end:none;}",
+            "DOC parsed nil logical right table border CSS");
 
         Assert(
             parent.Kind == 3 &&
@@ -7848,7 +8065,16 @@ internal static partial class Program
             parent.ConditionalFormatting[0].ParagraphFormatting?.Alignment == DocumentParagraphAlignment.Right &&
             parent.ConditionalFormatting[1].Condition == DocumentTableStyleCondition.FirstColumn &&
             parent.ConditionalFormatting[1].CharacterFormatting?.Italic == false,
+
             "DOC table style должен читать TAPX, PAPX, CHPX и conditional CNF groups.");
+        Assert(
+            parent.TableFormatting?.TableBorders?.Top?.WidthPoints == 1 &&
+            parent.TableFormatting.TableBorders.Left?.WidthPoints == 2 &&
+            parent.TableFormatting.TableBorders.Bottom?.WidthPoints == 3 &&
+            parent.TableFormatting.TableBorders.Right?.WidthPoints == 4 &&
+            parent.TableFormatting.TableBorders.HorizontalInside?.WidthPoints == 5 &&
+            parent.TableFormatting.TableBorders.VerticalInside?.WidthPoints == 6,
+            "DOC sprmTTableBorders должен декодировать все шесть сторон TableBordersOperand.");
         Assert(
             child.BaseStyleIndex == 12 &&
             child.NextStyleIndex == 12,
@@ -8032,6 +8258,44 @@ internal static partial class Program
 
         var tableStyles = DocDocumentReader.CreateDocumentTableStyles(resolvedStyles);
         var childDefinition = tableStyles.Single(style => style.Handle == 13);
+        var embossDefinition = DocDocumentReader.CreateDocumentTableStyles(
+            new Dictionary<ushort, DocDocumentReader.DocStyle>
+            {
+                [19] = embossStyle
+            }).Single();
+        var imprintDefinition = DocDocumentReader.CreateDocumentTableStyles(
+            new Dictionary<ushort, DocDocumentReader.DocStyle>
+            {
+                [20] = imprintStyle
+            }).Single();
+
+        Assert(
+            child.CharacterFormatting.NoProof == true &&
+            child.CharacterFormatting.HiddenText == true &&
+            child.CharacterFormatting.Outline == true &&
+            child.CharacterFormatting.Shadow == true &&
+            child.CharacterFormatting.SmallCaps == true &&
+            child.CharacterFormatting.AllCaps == true &&
+            child.CharacterFormatting.DoubleStrikethrough == true &&
+            child.CharacterFormatting.EmphasisKind == 3 &&
+            child.CharacterFormatting.CharacterSpacingTwips == 20 &&
+            embossDefinition.CharacterFormatting?.Emboss == true &&
+            imprintDefinition.CharacterFormatting?.Imprint == true,
+            "DOC table-style CHPX должен сохранять все hidden/visual effect toggles.");
+
+        Assert(
+            childDefinition.CharacterFormatting?.NoProof == true &&
+            childDefinition.CharacterFormatting.HiddenText == true &&
+            childDefinition.CharacterFormatting.Outline == true &&
+            childDefinition.CharacterFormatting.Shadow == true &&
+            childDefinition.CharacterFormatting.SmallCaps == true &&
+            childDefinition.CharacterFormatting.AllCaps == true &&
+            childDefinition.CharacterFormatting.DoubleStrikethrough == true &&
+            childDefinition.CharacterFormatting.DocEmphasisKind == 3 &&
+            childDefinition.CharacterFormatting.CharacterSpacingTwips == 20 &&
+            embossDefinition.CharacterFormatting?.Emboss == true &&
+            imprintDefinition.CharacterFormatting?.Imprint == true,
+            "DOC DocumentModel должен переносить table-style character effect toggles.");
 
         Assert(
             tableStyles.Count == 2 &&
@@ -8043,6 +8307,12 @@ internal static partial class Program
             childDefinition.RowFormatting.Look?.HeaderRows == true &&
             childDefinition.RowFormatting.HorizontalBandSize == 2 &&
             childDefinition.RowFormatting.VerticalBandSize == 3 &&
+            childDefinition.RowFormatting.BorderTop?.Resolved?.WidthPoints == 1 &&
+            childDefinition.RowFormatting.BorderLeft?.Resolved?.WidthPoints == 2 &&
+            childDefinition.RowFormatting.BorderBottom?.Resolved?.WidthPoints == 3 &&
+            childDefinition.RowFormatting.BorderRight?.Resolved?.WidthPoints == 4 &&
+            childDefinition.RowFormatting.BorderHorizontalInside?.Resolved?.WidthPoints == 5 &&
+            childDefinition.RowFormatting.BorderVerticalInside?.Resolved?.WidthPoints == 6 &&
             childDefinition.ParagraphFormatting?.Alignment == DocumentParagraphAlignment.Center &&
             childDefinition.CharacterFormatting?.Italic == false &&
             tableStyles.Single(style => style.Handle == 12).ConditionalFormatting.Count == 2 &&
@@ -8083,11 +8353,13 @@ internal static partial class Program
             new DocumentModel
             {
                 Title = string.Empty,
+                TableStyles = tableStyles,
                 Blocks =
                 [
                     new DocumentTable
                     {
                         StyleHandle = 13,
+                        TableStyles = tableStyles,
                         Rows =
                         [
                             new DocumentTableRow
@@ -8121,6 +8393,117 @@ internal static partial class Program
             html,
             "data-row-table-style-handle=\"13\"",
             "DOC row table style handle HTML metadata");
+        AssertContains(
+            html,
+            "border-top:1pt solid #000000;",
+            "DOC parsed table-style outer border CSS");
+        AssertContains(
+            html,
+            "border-inline-start:2pt solid #000000;",
+            "DOC parsed table-style logical left border CSS");
+        AssertContains(
+            html,
+            "border-bottom:5pt solid #000000;",
+            "DOC parsed table-style horizontal inside border CSS");
+        AssertContains(
+            html,
+            "border-inline-end:6pt solid #000000;",
+            "DOC parsed table-style vertical inside border CSS");
+
+        AssertContains(
+            html,
+            "data-table-style-no-proof=\"true\" spellcheck=\"false\"",
+            "DOC table-style NoProof HTML attribute");
+        AssertContains(
+            html,
+            "data-table-style-doc-emphasis-kind=\"3\"",
+            "DOC table-style emphasis source metadata");
+        AssertContains(
+            html,
+            "data-table-style-character-spacing-twips=\"20\"",
+            "DOC table-style character spacing source metadata");
+        AssertContains(
+            html,
+            ".doc-table-style-content.doc-table-style-13{font-style:normal;display:none;-webkit-text-fill-color:transparent;-webkit-text-stroke:1px currentColor;text-transform:uppercase;font-variant-caps:small-caps;text-decoration-line:line-through;text-decoration-style:double;text-shadow:1px 1px 0 currentColor;letter-spacing:1pt;}",
+            "DOC table-style hidden/visual character effect CSS");
+        AssertContains(
+            html,
+            ".doc-table-style-content.doc-table-style-13:dir(rtl){text-shadow:-1px 1px 0 currentColor;}",
+            "DOC table-style RTL shadow CSS");
+
+        var effectHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = string.Empty,
+                TableStyles =
+                [
+                    embossDefinition,
+                    imprintDefinition
+                ],
+                Blocks =
+                [
+                    new DocumentTable
+                    {
+                        StyleHandle = 19,
+                        TableStyles = [embossDefinition],
+                        Rows =
+                        [
+                            new DocumentTableRow
+                            {
+                                TableStyleHandle = 19,
+                                Cells =
+                                [
+                                    new DocumentTableCell
+                                    {
+                                        Inlines =
+                                        [
+                                            new DocumentInline
+                                            {
+                                                Text = "Emboss"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    },
+                    new DocumentTable
+                    {
+                        StyleHandle = 20,
+                        TableStyles = [imprintDefinition],
+                        Rows =
+                        [
+                            new DocumentTableRow
+                            {
+                                TableStyleHandle = 20,
+                                Cells =
+                                [
+                                    new DocumentTableCell
+                                    {
+                                        Inlines =
+                                        [
+                                            new DocumentInline
+                                            {
+                                                Text = "Imprint"
+                                            }
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            effectHtml,
+            ".doc-table-style-content.doc-table-style-19{text-shadow:-1px -1px 0 rgba(255,255,255,0.72), 1px 1px 0 rgba(0,0,0,0.48);}",
+            "DOC table-style emboss CSS");
+        AssertContains(
+            effectHtml,
+            ".doc-table-style-content.doc-table-style-20{text-shadow:1px 1px 0 rgba(255,255,255,0.72), -1px -1px 0 rgba(0,0,0,0.48);}",
+            "DOC table-style imprint CSS");
 
         var invalidHorizontalBandRejected = false;
         try
@@ -8370,6 +8753,136 @@ internal static partial class Program
             firstColumnCssIndex > verticalBandCssIndex &&
             firstRowCssIndex > firstColumnCssIndex,
             "DOC table style CSS должен сохранять порядок применения CNFC groups.");
+
+        static DocumentTableStyleBorder CreateTableStyleBorder(
+            byte type,
+            double widthPoints,
+            string color)
+        {
+            return new DocumentTableStyleBorder
+            {
+                Type = type,
+                WidthTwips = checked((int)Math.Round(widthPoints * 20)),
+                Resolved = new DocumentBorder
+                {
+                    Type = type,
+                    WidthPoints = widthPoints,
+                    Color = color
+                }
+            };
+        }
+
+        var tableBorderStyle = new DocumentTableStyleDefinition
+        {
+            Handle = 14,
+            Name = "Table borders",
+            RowDefinition = true,
+            RowFormatting = new DocumentTableStyleRowFormatting
+            {
+                BorderTop = CreateTableStyleBorder(1, 1, "#FF0000"),
+                BorderLeft = CreateTableStyleBorder(1, 2, "#00FF00"),
+                BorderBottom = CreateTableStyleBorder(1, 3, "#0000FF"),
+                BorderRight = CreateTableStyleBorder(1, 4, "#FF00FF"),
+                BorderHorizontalInside = CreateTableStyleBorder(1, 5, "#00FFFF"),
+                BorderVerticalInside = CreateTableStyleBorder(1, 6, "#FFFF00")
+            },
+            ConditionalFormatting =
+            [
+                new DocumentTableStyleConditionalFormatting
+                {
+                    Condition = DocumentTableStyleCondition.FirstRow,
+                    CellFormatting = new DocumentTableStyleCellFormatting
+                    {
+                        BorderTop = new DocumentTableStyleBorder
+                        {
+                            None = true,
+                            Type = 0
+                        }
+                    }
+                }
+            ]
+        };
+        var tableBorderHtml = DocumentHtmlRenderer.Render(
+            new DocumentModel
+            {
+                Title = string.Empty,
+                TableStyles = [tableBorderStyle],
+                Blocks =
+                [
+                    new DocumentTable
+                    {
+                        StyleHandle = 14,
+                        TableStyles = [tableBorderStyle],
+                        Look = new DocumentTableLook(
+                            Border: true,
+                            Shading: false,
+                            Font: false,
+                            Color: false,
+                            BestFit: false,
+                            HeaderRows: true,
+                            LastRow: false,
+                            HeaderColumns: false,
+                            LastColumn: false,
+                            NoRowBand: true,
+                            NoColumnBand: true),
+                        Rows =
+                        [
+                            new DocumentTableRow
+                            {
+                                TableStyleHandle = 14,
+                                Cells =
+                                [
+                                    CreateStyledCell("Top left"),
+                                    CreateStyledCell("Top right")
+                                ]
+                            },
+                            new DocumentTableRow
+                            {
+                                TableStyleHandle = 14,
+                                Cells =
+                                [
+                                    CreateStyledCell("Bottom left"),
+                                    CreateStyledCell("Bottom right")
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            CreateRenderTheme());
+
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"14\"]):where(:first-child) > :is(td,th).doc-table-style-cell.doc-table-style-14{border-top:1pt solid #FF0000;}",
+            "DOC table-style first-row top border CSS");
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"14\"]) > :is(td,th).doc-table-style-cell.doc-table-style-14:where(:first-child){border-inline-start:2pt solid #00FF00;}",
+            "DOC table-style logical left border CSS");
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"14\"]):where(:last-child) > :is(td,th).doc-table-style-cell.doc-table-style-14{border-bottom:3pt solid #0000FF;}",
+            "DOC table-style last-row bottom border CSS");
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"14\"]) > :is(td,th).doc-table-style-cell.doc-table-style-14:where(:last-child){border-inline-end:4pt solid #FF00FF;}",
+            "DOC table-style logical right border CSS");
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"14\"]):where(:not(:first-child)) > :is(td,th).doc-table-style-cell.doc-table-style-14{border-top:5pt solid #00FFFF;}",
+            "DOC table-style horizontal inside border on the preceding-row edge CSS");
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"14\"]):where(:not(:last-child)) > :is(td,th).doc-table-style-cell.doc-table-style-14{border-bottom:5pt solid #00FFFF;}",
+            "DOC table-style horizontal inside border CSS");
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :where(tr[data-row-table-style-handle=\"14\"]) > :is(td,th).doc-table-style-cell.doc-table-style-14:where(:not(:last-child)){border-inline-end:6pt solid #FFFF00;}",
+            "DOC table-style vertical inside border CSS");
+        AssertContains(
+            tableBorderHtml,
+            ".flow-table :is(td,th).doc-table-style-cell.doc-table-style-14.doc-table-style-condition-first-row{border-top:none;}",
+            "DOC conditional table cell nil border must override the base table border");
     }
 
     private static void TestDocTableDefinition()
